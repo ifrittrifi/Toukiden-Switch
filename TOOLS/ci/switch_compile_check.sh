@@ -53,8 +53,10 @@ if [ "$gagal" -eq 0 ] && [ "$ok" -gt 0 ]; then
         mkdir -p "$B/romfs" && cp -r "$V/shaders-builtin" "$B/romfs/"
         aarch64-none-elf-nm -n --defined-only "$B/game.elf" | grep -E ' [tTwW] ' > "$B/romfs/symbols.txt"
         NRO_NAME=Toukiden2-Switch; TITLE="Toukiden 2"
+        # ikon opsional (JPEG 256x256); tanpa berkas ini dipakai ikon bawaan
+        ICON=""; [ -f "$C/switch/icon.jpg" ] && ICON="--icon=$C/switch/icon.jpg"
         "$DKP/tools/bin/nacptool" --create "$TITLE" "Toukiden-Switch" "0.0.1" "$B/game.nacp" &&
-        "$DKP/tools/bin/elf2nro" "$B/game.elf" "$B/$NRO_NAME.nro" --nacp="$B/game.nacp" --romfsdir="$B/romfs" &&
+        "$DKP/tools/bin/elf2nro" "$B/game.elf" "$B/$NRO_NAME.nro" --nacp="$B/game.nacp" $ICON --romfsdir="$B/romfs" &&
         { echo "NRO: berhasil dibuat" >> "$B/report.txt"; hasil=0; }
     else
         {
