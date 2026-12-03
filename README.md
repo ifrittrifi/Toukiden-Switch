@@ -2,7 +2,7 @@
 
 Proyek riset dan rekayasa balik untuk mengevaluasi kemungkinan port native **Toukiden 2 versi PS Vita** ke **Nintendo Switch**.
 
-> **Status:** Tahap audit awal. Belum ada port yang berjalan atau build NRO.
+> **Status:** Audit ZIP selesai; analisis executable dan format aset berlangsung. Belum ada port yang berjalan atau build NRO.
 >
 > Proyek ini hanya menyimpan dokumentasi, skrip analisis buatan proyek, dan laporan teknis. Jangan unggah dump game, executable asli, firmware, kunci, atau aset berhak cipta ke repository publik.
 

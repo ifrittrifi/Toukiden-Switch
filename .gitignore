@@ -1,0 +1,13 @@
+# Jangan pernah commit data game
+*.zip
+*.bin
+*.BIN
+*.IDX
+*.g1t
+*.g1m
+*.g1l
+*.suprx
+*.png
+*.obj
+*.mp4
+__pycache__/

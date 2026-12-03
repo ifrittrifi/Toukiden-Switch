@@ -1,7 +1,7 @@
 # Toukiden 2 — Roadmap
 
 **Target:** evaluasi dan pengembangan port native Toukiden 2 PS Vita ke Nintendo Switch.  
-**Status proyek saat ini:** audit awal dump.  
+**Status proyek saat ini:** audit executable dan format aset.  
 **Status build NRO:** belum dimulai.
 
 ## Legenda status
@@ -15,11 +15,11 @@
 
 | Tahap | Status | Keterangan |
 |---|---|---|
-| 1. Audit integritas dan inventaris ZIP | berlangsung | Periksa ZIP, daftar entri, ukuran, ekstensi, dan flag enkripsi tanpa ekstraksi. |
-| 2. Identifikasi struktur paket PS Vita | belum dikerjakan | Temukan parameter paket, direktori sistem, executable, dan modul. |
-| 3. Identifikasi executable utama | belum dikerjakan | Tentukan format, arsitektur, header, segmen, dan metadata executable. |
+| 1. Audit integritas dan inventaris ZIP | selesai | Periksa ZIP, daftar entri, ukuran, ekstensi, dan flag enkripsi tanpa ekstraksi. |
+| 2. Identifikasi struktur paket PS Vita | selesai | Temukan parameter paket, direktori sistem, executable, dan modul. |
+| 3. Identifikasi executable utama | berlangsung | Tentukan format, arsitektur, header, segmen, dan metadata executable. |
 | 4. Inventaris modul dan dependensi | belum dikerjakan | Petakan modul, impor, ekspor, dan hubungan antar-komponen. |
-| 5. Audit format aset | belum dikerjakan | Identifikasi arsip data, model, tekstur, animasi, audio, dan tabel. |
+| 5. Audit format aset | berlangsung | Identifikasi arsip data, model, tekstur, animasi, audio, dan tabel. |
 | 6. Pemetaan perilaku gameplay | belum dikerjakan | Telusuri karakter, gerakan, pertarungan, AI, kamera, misi, dan progres. |
 | 7. Evaluasi penggunaan ulang kode | belum dikerjakan | Tentukan komponen yang dapat dipertahankan dan bagian yang membutuhkan adaptasi atau rekonstruksi. |
 | 8. Desain runtime target | belum dikerjakan | Rancang lapisan filesystem, input, audio, rendering, memori, dan layanan platform. |
