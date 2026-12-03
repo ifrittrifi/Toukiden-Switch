@@ -155,22 +155,6 @@ void sync_texture(VKContext &context, MemState &mem, std::size_t index, SceGxmTe
         };
     }
 
-#ifdef SENRAN_PORT
-    {   // diagnosis Vulkan: 160 sinkronisasi tekstur pertama (logo startup), tanpa menyimpan isi game
-        static unsigned logged;
-        if (logged < 160) {
-            logged++;
-            const uint32_t addr = static_cast<uint32_t>(texture.data_addr) << 2;
-            const uint8_t *p = (addr >= 0x81000000u) ? Ptr<uint8_t>(addr).get(mem) : nullptr;
-            unsigned nz = 0, nff = 0;
-            for (int i = 0; p && i < 256; i++) { nz += p[i] != 0; nff += p[i] == 0xFF; }
-            std::fprintf(stderr, "[vk-tex] #%u unit %zu fmt 0x%x base 0x%x %ux%u addr 0x%x nonzero %u/256 ff %u/256 mag %u min %u\n",
-                logged, index, static_cast<unsigned>(format), static_cast<unsigned>(base_format),
-                static_cast<unsigned>(gxm::get_width(texture)), static_cast<unsigned>(gxm::get_height(texture)), addr,
-                nz, nff, static_cast<unsigned>(texture.mag_filter), static_cast<unsigned>(texture.min_filter));
-        }
-    }
-#endif
     const vk::ImageLayout layout = vkutil::get_underlying_layout(lookup_result->layout);
     const vk::Sampler sampler = context.state.texture_cache.get_retrieved_sampler();
 

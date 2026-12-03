@@ -218,23 +218,34 @@ void hlen_sceMsgDialogGetResult(CPU *c) {        /* {mode, result, buttonId} */
 }
 void hlen_sceMsgDialogTerm(CPU *c) { if (!msg.status) RET(DLG_ERR_NOT_IN_USE); msg.status = ST_NONE; RET(0); }
 
-/* keyboard: maxTextLength @44, initialText @48, inputTextBuffer @52 (UTF-16) */
-static uint32_t ime_status;
+/* keyboard: title @40, maxTextLength @44, initialText @48, inputTextBuffer @52 (UTF-16) */
+static uint32_t ime_status, ime_button;
+#ifdef __SWITCH__
+int switch_keyboard(const uint16_t *title, const uint16_t *initial, uint16_t *out, uint32_t max);   /* switch_ime.c */
+#endif
 void hlen_sceImeDialogInit(CPU *c) {
     uint32_t p = c->r[0]; if (!p) RET(DLG_ERR_NULL); if (ime_status) RET(DLG_ERR_BUSY);
-    uint32_t max = LD32(p + 44), init = LD32(p + 48), out = LD32(p + 52), n = 0;
-    if (out) {
-        if (init) while (n < max && LD16(init + 2 * n)) { ST16(out + 2 * n, LD16(init + 2 * n)); n++; }
-        if (!n) { const char *u = getenv("SENRAN_USER"); if (!u) u = "Player"; while (n < max && u[n]) { ST16(out + 2 * n, (unsigned char)u[n]); n++; } }
-        ST16(out + 2 * n, 0);
+    uint32_t title = LD32(p + 40), max = LD32(p + 44), init = LD32(p + 48), out = LD32(p + 52);
+    uint16_t t[65] = {0}, in[513] = {0}, res[513] = {0}; uint32_t n = 0;
+    if (max > 512) max = 512;
+    if (title) for (uint32_t i = 0; i < 64 && LD16(title + 2 * i); i++) t[i] = LD16(title + 2 * i);
+    if (init) while (n < max && LD16(init + 2 * n)) { in[n] = LD16(init + 2 * n); n++; }
+    ime_button = 2;                                    /* ENTER */
+#ifdef __SWITCH__
+    if (out && max) {
+        if (!switch_keyboard(t, in, res, max)) { ime_button = 1; memcpy(res, in, sizeof res); }   /* CLOSE */
     }
+#else
+    memcpy(res, in, sizeof res);
+#endif
+    if (out) { for (n = 0; n < max && res[n]; n++) ST16(out + 2 * n, res[n]); ST16(out + 2 * n, 0); }
     ime_status = ST_FINISHED; RET(0);
 }
 void hlen_sceImeDialogGetStatus(CPU *c) { RET(ime_status); }
 void hlen_sceImeDialogAbort(CPU *c) { if (!ime_status) RET(DLG_ERR_NOT_IN_USE); ime_status = ST_FINISHED; RET(0); }
-void hlen_sceImeDialogGetResult(CPU *c) {        /* {result, button}: 2 = ENTER */
+void hlen_sceImeDialogGetResult(CPU *c) {        /* {result, button}: 1 = CLOSE, 2 = ENTER */
     if (ime_status != ST_FINISHED) RET(DLG_ERR_NOT_FINISHED); if (!c->r[0]) RET(DLG_ERR_NULL);
-    ST32(c->r[0], 0); ST32(c->r[0] + 4, 2); RET(0);
+    ST32(c->r[0], 0); ST32(c->r[0] + 4, ime_button); RET(0);
 }
 void hlen_sceImeDialogTerm(CPU *c) { if (!ime_status) RET(DLG_ERR_NOT_IN_USE); ime_status = ST_NONE; RET(0); }
 

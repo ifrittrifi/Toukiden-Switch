@@ -391,37 +391,6 @@ bool TextureCache::init(const bool hashless_texture_cache, const fs::path &textu
     return true;
 }
 
-#ifdef SENRAN_PORT
-// Diagnosis potret karakter: isi tekstur BC1 besar yang benar-benar diunggah (sudah di-unswizzle), diperkecil 4x, maks 24 berkas
-static void senran_dump_upload(const void *blocks, uint32_t width, uint32_t height, uint32_t stride_pixels, uint32_t addr, uint64_t hash) {
-    static unsigned count;
-    if (count >= 24)
-        return;
-    const uint32_t bw = width / 4, bh = height / 4, row_blocks = stride_pixels / 4;
-    std::vector<uint8_t> px(static_cast<size_t>(bw) * bh * 4);
-    for (uint32_t y = 0; y < bh; y++)
-        for (uint32_t x = 0; x < bw; x++) {
-            const uint8_t *b = static_cast<const uint8_t *>(blocks) + (static_cast<size_t>(y) * row_blocks + x) * 8;
-            const unsigned c0 = b[0] | (b[1] << 8), c1 = b[2] | (b[3] << 8);
-            const unsigned r = (((c0 >> 11) & 31) + ((c1 >> 11) & 31)) * 255 / 62, g = (((c0 >> 5) & 63) + ((c1 >> 5) & 63)) * 255 / 126,
-                           bl = ((c0 & 31) + (c1 & 31)) * 255 / 62;
-            uint8_t *o = &px[(static_cast<size_t>(y) * bw + x) * 4];
-            o[0] = static_cast<uint8_t>(bl); o[1] = static_cast<uint8_t>(g); o[2] = static_cast<uint8_t>(r); o[3] = 255;
-        }
-    const char *dir = std::getenv("SENRAN_CACHE");
-    char name[512];
-    std::snprintf(name, sizeof name, "%s/up_%02u_%08x.tga", dir && *dir ? dir : ".", count, addr);
-    if (FILE *f = std::fopen(name, "wb")) {
-        const uint8_t hdr[18] = { 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, static_cast<uint8_t>(bw), static_cast<uint8_t>(bw >> 8),
-                                  static_cast<uint8_t>(bh), static_cast<uint8_t>(bh >> 8), 32, 0x28 };
-        std::fwrite(hdr, 1, 18, f);
-        std::fwrite(px.data(), 1, px.size(), f);
-        std::fclose(f);
-    }
-    std::fprintf(stderr, "[vk-up] #%u BC1 %ux%u @0x%x hash %016llx -> %s\n", count, width, height, addr, (unsigned long long)hash, name);
-    count++;
-}
-#endif
 
 void TextureCache::upload_texture(const SceGxmTexture &gxm_texture, MemState &mem) {
     R_PROFILE(__func__);
@@ -702,10 +671,6 @@ void TextureCache::upload_texture(const SceGxmTexture &gxm_texture, MemState &me
             upload_pixels = texture_data_decompressed.data();
         }
 
-#ifdef SENRAN_PORT
-        if (mip_index == 0 && base_format == SCE_GXM_TEXTURE_BASE_FORMAT_UBC1 && upload_format == SCE_GXM_TEXTURE_BASE_FORMAT_UBC1 && width >= 900)
-            senran_dump_upload(pixels, width, height, pixels_per_stride, gxm_texture.data_addr << 2, current_info ? current_info->hash : 0);
-#endif
         upload_texture_impl(upload_format, width, height, mip_index, upload_pixels, upload_type, pixels_per_stride);
         if (export_textures) {
             if (is_etc && support_etc) {

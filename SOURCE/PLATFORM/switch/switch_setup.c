@@ -42,7 +42,7 @@ static struct { const char *key; int value, group; const char *note; } config[] 
 #define CONFIG_COUNT (sizeof config / sizeof config[0])
 #define RESOLUSI_MIN 1.0f
 #define RESOLUSI_MAKS 5.0f
-static float resolution = 1.5f;   /* pengali resolusi render, kelipatan 0,25 (seperti Vita3K) */
+static float resolution = 1.0f;   /* pengali resolusi render, kelipatan 0,25 (seperti Vita3K) */
 
 int switch_config(const char *key) {
     for (unsigned i = 0; i < CONFIG_COUNT; i++)
@@ -175,7 +175,7 @@ static void track_thread(const char *role) {
     mutexUnlock(&tracked_lock);
 }
 
-/* ---- pengambil sampel PC (diagnostik, hanya bila perf_report): thread mana memakai CPU di fungsi apa ----
+/* ---- pengambil sampel PC (diagnostik, hanya bila ada berkas profil.txt): thread mana memakai CPU di fungsi apa ----
    Sebuah thread latar menghentikan sebentar thread game / renderer tiap ~2 ms, membaca PC-nya, lalu melanjutkannya.
    Tiap 600 frame, PC dipetakan ke nama fungsi lewat romfs:/symbols.txt dan 12 teratas ditulis sebagai [prof]. */
 void switch_setup(void);
@@ -343,7 +343,7 @@ void switch_setup(void) {
     }
     setenv("SENRAN_ASSETS", "romfs:/", 1);
     track_thread("utama");
-    if (switch_config("perf_report") && R_SUCCEEDED(threadCreate(&prof_thread_handle, prof_sampler, NULL, NULL, 0x8000, 0x3B, -2))) threadStart(&prof_thread_handle);
+    if (access(BASE "/profil.txt", F_OK) == 0 && R_SUCCEEDED(threadCreate(&prof_thread_handle, prof_sampler, NULL, NULL, 0x8000, 0x3B, -2))) threadStart(&prof_thread_handle);
     load_config();
     if (switch_config("log_io")) setenv("SENRAN_TRACE_IO", "1", 1);
     if (switch_config("log_net")) setenv("SENRAN_TRACE_NET", "1", 1);
