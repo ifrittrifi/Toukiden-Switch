@@ -12,3 +12,7 @@
 *.mp4
 __pycache__/
 switch/build/
+*.elf
+*.suprx
+out/
+work/

@@ -1,0 +1,37 @@
+--- a/TOOLS/recomp/armrecomp.py
++++ b/TOOLS/recomp/armrecomp.py
+@@ -249,6 +249,15 @@
+         # perangkap disengaja (mis. setelah pesan assert): perilaku asli = berhenti
+         return ("ret", [f"TRAP(0x{addr:08X}u); return;"])
+ 
++    if base == "ssat" and len(ops) in (3, 4):
++        # Flag Q (sticky) tidak dimodelkan.
++        d, bits = reg(ops[0]), imm(ops[1])
++        v = R(reg(ops[2]))
++        if len(ops) == 4:
++            v, _ = shift_expr(v, ops[3])
++        hi = (1 << (bits - 1)) - 1
++        E(f"{{ int32_t _v = (int32_t)({v}); {R(d)} = (uint32_t)(_v > {hi} ? {hi} : _v < -{hi} - 1 ? -{hi} - 1 : _v); }}")
++        return ("seq", L)
+     # ---- data processing
+     if base in ("mov", "mvn"):
+         d = reg(ops[0])
+@@ -828,6 +837,18 @@
+             else:
+                 E(f"c->s[{d[i]}] = c->s[{a[i]}] >> {n};")
+         return
++    if base in ("vshr", "vshl") and suf in ("i64", "u64", "s64") and len(ops) == 3 and ops[2].startswith("#"):
++        d, a = lanes(vreg(ops[0])), lanes(vreg(ops[1])); n = imm(ops[2])
++        for i in range(0, len(d), 2):
++            A = f"(((uint64_t)c->s[{a[i+1]}] << 32) | c->s[{a[i]}])"
++            if base == "vshl":
++                e = f"({A} << {n})"
++            elif suf == "s64":
++                e = f"(uint64_t)((int64_t){A} >> {min(n, 63)})"
++            else:
++                e = f"({A} >> {n})" if n < 64 else "0ull"
++            E(f"{{ uint64_t _r = {e}; c->s[{d[i]}] = (uint32_t)_r; c->s[{d[i+1]}] = (uint32_t)(_r >> 32); }}")
++        return
+     if base in ("vsli", "vsri") and suf == "64" and len(ops) == 3:
+         d, a = lanes(vreg(ops[0])), lanes(vreg(ops[1])); n = imm(ops[2])
+         for i in range(0, len(d), 2):
