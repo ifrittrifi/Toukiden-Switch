@@ -56,11 +56,11 @@ loading, lalu judul Toukiden 2.
 
 `HLE_PROBE=1` masih dipakai (dua import belum ada).
 
-Setelah judul, game masuk layar loading dan tertahan: dekompresor record
-(`f_815E7008`) berputar. 13 bacaan `LINKDATA.BIN` hanya terisi sebagian pada
-data uji (kemungkinan besar penyebabnya, belum dibuktikan).
+Setelah data dilengkapi: loading selesai, **menu utama** dan **pembuatan
+karakter** (model 3D) tampil. Gambar hanya mengisi sebagian framebuffer uji;
+penyebabnya belum diperiksa. Rencana performa: `RESEARCH/performa.md`.
 
 ## Berikutnya
-1. Lengkapi data (`SCRIPTS/ambil_data_boot6.py`), maju ke menu utama.
+1. Lengkapi data (`SCRIPTS/ambil_data_boot7.py`), maju ke menu utama.
 2. Build AArch64 / NRO untuk Switch.
 3. Audio dan video sebenarnya.

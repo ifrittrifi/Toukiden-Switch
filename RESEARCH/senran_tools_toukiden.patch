@@ -63,6 +63,17 @@ index 038020b..76b2555 100644
      if base in ("vsli", "vsri") and suf == "64" and len(ops) == 3:
          d, a = lanes(vreg(ops[0])), lanes(vreg(ops[1])); n = imm(ops[2])
          for i in range(0, len(d), 2):
+diff --git a/TOOLS/recomp/build_host.sh b/TOOLS/recomp/build_host.sh
+index 15efea2..9e11c31 100755
+--- a/TOOLS/recomp/build_host.sh
++++ b/TOOLS/recomp/build_host.sh
+@@ -14,5 +14,5 @@ for f in $CXXSRC $CSRC; do echo "$f"; done | xargs -P"$JOBS" -I{} sh -c '
+   o='"$B"'/obj/$(echo {} | sed "s|/|_|g").o
+   [ -f "$o" ] && [ "$o" -nt {} ] && exit 0
+   case {} in *.c) ${CC:-gcc} -std=gnu11 -O${OPT:-1} -w '"$INC"' -c {} -o "$o";; *) ${CXX:-g++} -std=gnu++23 -O${OPT:-1} -w '"$INC"' -c {} -o "$o";; esac'
+-${CXX:-g++} "$B"/obj/*.o -o "$B/boot" ${EGL_LIB:--lEGL} -lm -lpthread
++${CXX:-g++} "$B"/obj/*.o -Wl,--wrap=hlen_sceGxmDraw,--wrap=hlen_sceGxmDrawInstanced,--wrap=hlen_sceGxmDrawPrecomputed,--wrap=hlen_sceGxmBeginScene,--wrap=hlen_sceGxmDisplayQueueAddEntry -o "$B/boot" ${EGL_LIB:--lEGL} -lm -lpthread
+ echo "$B/boot"
 diff --git a/TOOLS/recomp/hle/hle_crt.c b/TOOLS/recomp/hle/hle_crt.c
 index 3517fb6..83d8368 100644
 --- a/TOOLS/recomp/hle/hle_crt.c
@@ -290,6 +301,59 @@ index 65fc3c5..d1f7328 100644
 +/* handler event thread tidak dipanggil */
 +void hlen_sceKernelRegisterThreadEventHandler(CPU *c) { c->r[0] = 0x40F00001u; }
 +void hlen_sceKernelUnregisterThreadEventHandler(CPU *c) { c->r[0] = 0; }
+diff --git a/TOOLS/recomp/hle/hle_perf.c b/TOOLS/recomp/hle/hle_perf.c
+new file mode 100644
+index 0000000..14acd72
+--- /dev/null
++++ b/TOOLS/recomp/hle/hle_perf.c
+@@ -0,0 +1,47 @@
++/* hle_perf.c — alat ukur, mengikuti prinsip "ukur dulu" (laporan berkala + catatan lonjakan).
++   Dipasang lewat -Wl,--wrap (build_host.sh). Aktif bila PERF_REPORT=<jumlah flip per laporan>.
++   PERF_SPIKE_MS = ambang lonjakan (bawaan 70), dibatasi 20 baris per sesi. */
++#include <stdio.h>
++#include <stdlib.h>
++#include <stdint.h>
++#include <stdatomic.h>
++#include <time.h>
++#include "recomp_funcs.h"
++
++static atomic_uint draws, scenes;
++static uint64_t now_us(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000u + t.tv_nsec / 1000; }
++
++#define COUNT(name, ctr) void __real_##name(CPU *c); void __wrap_##name(CPU *c) { atomic_fetch_add(&ctr, 1); __real_##name(c); }
++COUNT(hlen_sceGxmDraw, draws)
++COUNT(hlen_sceGxmDrawInstanced, draws)
++COUNT(hlen_sceGxmDrawPrecomputed, draws)
++COUNT(hlen_sceGxmBeginScene, scenes)
++
++/* satu flip game = satu DisplayQueueAddEntry; waktu di dalamnya = menunggu antrean/GPU */
++void __real_hlen_sceGxmDisplayQueueAddEntry(CPU *c);
++void __wrap_hlen_sceGxmDisplayQueueAddEntry(CPU *c) {
++    static int every = -1, spike_ms = 70, spikes, n;
++    static uint64_t last, start, wait_sum, max_us;
++    static unsigned d0, s0, dlast;
++    if (every < 0) {
++        const char *e = getenv("PERF_REPORT"), *s = getenv("PERF_SPIKE_MS");
++        every = e ? atoi(e) : 0; if (s) spike_ms = atoi(s);
++    }
++    uint64_t t0 = now_us();
++    __real_hlen_sceGxmDisplayQueueAddEntry(c);
++    if (every <= 0) return;
++    uint64_t t = now_us();
++    unsigned d = atomic_load(&draws), sc = atomic_load(&scenes);
++    wait_sum += t - t0;
++    if (!start) { start = last = t; d0 = dlast = d; s0 = sc; wait_sum = 0; return; }
++    uint64_t dt = t - last; last = t;
++    if (dt > max_us) max_us = dt;
++    if (dt > (uint64_t)spike_ms * 1000 && spikes < 20) { spikes++; fprintf(stderr, "[perf] lonjakan %.0f ms, draw=%u, tunggu antrean=%.0f ms\n", dt / 1000.0, d - dlast, (t - t0) / 1000.0); }
++    dlast = d;
++    if (++n >= every) {
++        double ms = (t - start) / 1000.0 / n;
++        fprintf(stderr, "[perf] flip=%d fps=%.1f ms=%.1f maks=%.0f draw/frame=%.1f scene/frame=%.1f tunggu_antrean=%.1f ms\n",
++                n, 1000.0 / ms, ms, max_us / 1000.0, (double)(d - d0) / n, (double)(sc - s0) / n, wait_sum / 1000.0 / n);
++        start = t; n = 0; wait_sum = 0; max_us = 0; d0 = d; s0 = sc;
++    }
++}
 diff --git a/TOOLS/recomp/hle/hle_stdio.c b/TOOLS/recomp/hle/hle_stdio.c
 index 5d94ffe..d13f77d 100644
 --- a/TOOLS/recomp/hle/hle_stdio.c
@@ -459,7 +523,7 @@ index 0000000..23f427b
 +void hlen_sceAvPlayerCurrentTime(CPU *c) { c->r[0] = 0; c->r[1] = 0; }
 +void hlen_sceAvPlayerGetStreamInfo(CPU *c) { c->r[0] = 0x806A0001u; }
 diff --git a/TOOLS/recomp/rt_host.c b/TOOLS/recomp/rt_host.c
-index 7ec4630..147398c 100644
+index 7ec4630..57fdac8 100644
 --- a/TOOLS/recomp/rt_host.c
 +++ b/TOOLS/recomp/rt_host.c
 @@ -1,3 +1,4 @@
@@ -475,11 +539,14 @@ index 7ec4630..147398c 100644
      fprintf(stderr, "call_indirect: target 0x%08X bukan awal fungsi\n", target);
      abort();
  }
-@@ -21,7 +23,9 @@ void recomp_unimpl(CPU *c, uint32_t addr) { (void)c; fprintf(stderr, "UNIMPL @0x
+@@ -21,7 +23,12 @@ void recomp_unimpl(CPU *c, uint32_t addr) { (void)c; fprintf(stderr, "UNIMPL @0x
  void recomp_trap(CPU *c, uint32_t addr) { (void)c; fprintf(stderr, "TRAP (bkpt/udf) @0x%08X\n", addr); abort(); }
  void recomp_noreturn(CPU *c, uint32_t addr) { (void)c; fprintf(stderr, "NORETURN setelah 0x%08X\n", addr); exit(3); }
  void hle_missing(CPU *c, const char *lib, const char *name, uint32_t nid) {
 -    (void)c; fprintf(stderr, "HLE belum ada: %s %s (0x%08X)\n", lib, name, nid); abort();
++    static uint32_t seen[64]; static int ns;
++    for (int i = 0; i < ns; i++) if (seen[i] == nid) { c->r[0] = 0; return; }
++    if (ns < 64) seen[ns++] = nid;
 +    fprintf(stderr, "HLE belum ada: %s %s (0x%08X)\n", lib, name, nid);
 +    if (!getenv("HLE_PROBE")) abort();
 +    c->r[0] = 0; /* mode diagnosa saja: pura-pura sukses untuk melihat panggilan berikutnya */
