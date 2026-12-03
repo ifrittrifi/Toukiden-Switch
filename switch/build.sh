@@ -1,0 +1,12 @@
+#!/bin/sh
+# Butuh devkitPro (devkitA64 + libnx).
+set -eu
+cd "$(dirname "$0")"
+export PATH="$DEVKITPRO/devkitA64/bin:$DEVKITPRO/tools/bin:$PATH"
+mkdir -p build
+aarch64-none-elf-gcc -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE \
+    -O3 -ffast-math -Wall -D__SWITCH__ -I"$DEVKITPRO/libnx/include" \
+    source/main.c -o build/viewer.elf \
+    -specs="$DEVKITPRO/libnx/switch.specs" -L"$DEVKITPRO/libnx/lib" -lnx -lm
+nacptool --create "Toukiden Viewer" "ifrittrifi" "0.1" build/viewer.nacp
+elf2nro build/viewer.elf build/toukiden-viewer.nro --nacp=build/viewer.nacp

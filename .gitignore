@@ -11,3 +11,4 @@
 *.obj
 *.mp4
 __pycache__/
+switch/build/
