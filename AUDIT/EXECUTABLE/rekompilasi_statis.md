@@ -44,21 +44,19 @@ Perintah: `armrecomp.py` per modul (libfiber memakai
 lalu `recomp_link.py OUT w_libc:..:fallback:nostart w_libfiber:.. w_libult:..
 w_libsystemgesture:.. work:..`, lalu `build_host.sh` (`CC=clang OPT=0`).
 
-Hasil boot (host, dengan potongan data game):
-- Crash `call_indirect 0` sebelumnya hilang setelah data yang kosong dilengkapi.
-- Game melewati ketiga video pembuka (video tidak diputar) dan, dengan tombol
-  diagnosa `AUTO_PRESS=1`, maju memuat data berikutnya.
-- Dengan sinkronisasi surface aktif, perender macet di `glClientWaitSync`
-  setelah sekitar 120 frame (Mesa llvmpipe); `NO_SURFACE_SYNC=1` menghindarinya.
-- **Semua frame yang disimpan masih hitam.** Log berisi
-  `Trying to present a segment right of the cached color surface`; penyebab
-  belum dipastikan.
+**Layar judul tampil** pada uji host (x86_64, Mesa): pesan auto-save, logo
+loading, lalu judul Toukiden 2.
 
-HLE yang ditambahkan: LwMutex, event flag, thread, RTC, direktori, ctrl,
-display, AvPlayer (tanpa video), serta NGS/audio/audiodec **bisu**.
-`uqsub8` ditambahkan ke `armrecomp.py`. `HLE_PROBE=1` hanya untuk diagnosa.
+- Penyebab layar hitam: `res_multiplier` perender tidak pernah diisi
+  (bernilai 0), sehingga semua color surface berukuran 0x0. Diperbaiki di
+  `compat.cpp` (bagian dari patch). Dengan perbaikan ini sinkronisasi surface
+  tidak perlu dimatikan lagi pada uji berdurasi 90 detik.
+- Video pembuka dilewati, audio bisu, tombol diuji dengan `AUTO_PRESS=1`.
+- Belum diuji: menu setelah judul, gameplay, save, AArch64/Switch.
+
+`HLE_PROBE=1` masih dipakai (dua import belum ada).
 
 ## Berikutnya
-1. Perbaiki jalur tampil (layar hitam).
-2. Lengkapi data (`SCRIPTS/ambil_data_boot4.py`).
-3. Audio dan video sebenarnya, lalu build AArch64 untuk Switch.
+1. Lengkapi data (`SCRIPTS/ambil_data_boot5.py`), maju ke menu utama.
+2. Build AArch64 / NRO untuk Switch.
+3. Audio dan video sebenarnya.
