@@ -45,10 +45,17 @@ lalu `recomp_link.py OUT w_libc:..:fallback:nostart w_libfiber:.. w_libult:..
 w_libsystemgesture:.. work:..`, lalu `build_host.sh` (`CC=clang OPT=0`).
 
 Hasil boot: libfiber, libult, libsystemgesture start; GXM/renderer siap;
-`module_start` game berjalan dan berhenti di import yang belum ada:
-`sceKernelGetLwMutexInfo`. Belum ada gambar, aset game belum dipasang.
+`module_start` game berjalan sampai mencoba membuka `app0:./LINKDATA.BIN`.
+Berkas data belum dipasang, sehingga game keluar (`exit(0)`). Belum ada gambar.
+
+HLE yang ditambahkan: `sceKernelGetLwMutexInfo`, `TryLockLwMutex`,
+`PollEventFlag`, `WaitThreadEndCB`, `sceRtcGetTick`, display, serta NGS,
+audio-out, dan audiodec **bisu** (`hle_toukiden.c`). Instruksi `uqsub8`
+ditambahkan ke `armrecomp.py`. Variabel lingkungan `HLE_PROBE=1` hanya untuk
+diagnosa (import yang belum ada dianggap sukses). Masih dipanggil tanpa
+implementasi: `sceTouchGetPixelDensity2`.
 
 ## Berikutnya
-1. Tambah HLE `sceKernelGetLwMutexInfo`, lalu import berikutnya satu per satu.
-2. Uji dengan folder game lengkap (aset).
-3. Audio (NGS) dan video; lalu build AArch64 untuk Switch.
+1. Pasang data game (`SCRIPTS/ambil_data_boot.py`) dan lanjutkan boot.
+2. Tambah HLE yang diminta setelah data terbaca (AvPlayer, Fios2, dll.).
+3. Audio sebenarnya, lalu build AArch64 untuk Switch.

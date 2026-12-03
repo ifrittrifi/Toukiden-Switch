@@ -1,11 +1,24 @@
 diff --git a/TOOLS/recomp/armrecomp.py b/TOOLS/recomp/armrecomp.py
-index 038020b..2580a43 100644
+index 038020b..76b2555 100644
 --- a/TOOLS/recomp/armrecomp.py
 +++ b/TOOLS/recomp/armrecomp.py
-@@ -249,6 +249,15 @@ def tr(fn, addr, size, mn, opstr, raw):
+@@ -224,7 +224,7 @@ def parse_mn(mn):
+     return mn, sf, cond, suf
+ 
+ KNOWN = set("""mov mvn movw movt add adc sub sbc rsb rsc mul mla mls smull umull smlal umlal and orr eor bic orn
+-lsl lsr asr ror rrx cmp cmn tst teq ubfx sbfx bfi bfc uxtb uxth sxtb sxth uxtab uxtah sxtab sxtah clz rev rev16 revsh rbit
++lsl lsr asr ror rrx cmp cmn tst teq ubfx sbfx bfi bfc uxtb uxth sxtb sxth uxtab uxtah sxtab sxtah clz rev rev16 revsh rbit uqsub8
+ addw subw adr b bl blx bx cbz cbnz tbb tbh push pop ldm ldmia ldmdb stm stmia stmdb ldr ldrb ldrh ldrsb ldrsh ldrd str strb strh strd
+ ldrex strex ldrexb strexb ldrexh strexh ldrexd strexd clrex mrc vcvtb dmb dsb isb nop hint pld it ite itt itet itte itee ittt itett ittee
+ vldr vstr vmov vadd vsub vmul vdiv vneg vabs vsqrt vmla vmls vnmul vnmla vnmls vcmp vcmpe vmrs vmsr vcvt vpush vpop
+@@ -249,6 +249,19 @@ def tr(fn, addr, size, mn, opstr, raw):
          # perangkap disengaja (mis. setelah pesan assert): perilaku asli = berhenti
          return ("ret", [f"TRAP(0x{addr:08X}u); return;"])
  
++    if base == "uqsub8" and len(ops) == 3:
++        d, n, m = R(reg(ops[0])), R(reg(ops[1])), R(reg(ops[2]))
++        E(f"{{ uint32_t _a = {n}, _b = {m}, _v = 0; for (int _i = 0; _i < 32; _i += 8) {{ uint32_t _x = (_a >> _i) & 255u, _y = (_b >> _i) & 255u; if (_x > _y) _v |= (_x - _y) << _i; }} {d} = _v; }}")
++        return ("seq", L)
 +    if base == "ssat" and len(ops) in (3, 4):
 +        # Flag Q (sticky) tidak dimodelkan.
 +        d, bits = reg(ops[0]), imm(ops[1])
@@ -18,7 +31,7 @@ index 038020b..2580a43 100644
      # ---- data processing
      if base in ("mov", "mvn"):
          d = reg(ops[0])
-@@ -828,6 +837,18 @@ def neon(base, suf, ops, L):
+@@ -828,6 +841,18 @@ def neon(base, suf, ops, L):
              else:
                  E(f"c->s[{d[i]}] = c->s[{a[i]}] >> {n};")
          return
@@ -159,6 +172,57 @@ index 8232f45..e823fad 100644
 -void f_80445064(CPU *c) { start(c, c->r[0], 1); }
 +void f_80508000(CPU *c) { start(c, c->r[0], 0); }
 +void f_80508064(CPU *c) { start(c, c->r[0], 1); }
+diff --git a/TOOLS/recomp/hle/hle_kernel.c b/TOOLS/recomp/hle/hle_kernel.c
+index 65fc3c5..d1f7328 100644
+--- a/TOOLS/recomp/hle/hle_kernel.c
++++ b/TOOLS/recomp/hle/hle_kernel.c
+@@ -138,6 +138,24 @@ void hlen_sceKernelCreateLwMutex(CPU *c) {  /* sceKernelCreateLwMutex(work, name
+     ST32(c->r[0], LW_MAGIC); ST32(c->r[0] + 4, (uint32_t)i);
+     c->r[0] = 0;
+ }
++/* SceKernelLwMutexInfo 0x40 byte (vita-headers lw_mutex.h); init_count & num_wait_threads tidak dilacak (0) */
++void hlen_sceKernelGetLwMutexInfo(CPU *c) {  /* sceKernelGetLwMutexInfo(work, info) */
++    uint32_t work = c->r[0], info = c->r[1];
++    KObj *o = work ? lw_get(work, K_LWMUTEX) : NULL;
++    if (!o || !info) { fprintf(stderr, "GetLwMutexInfo: argumen tak dikenal r0=%08X r1=%08X\n", work, info); c->r[0] = ERR_UNKNOWN_UID; return; }
++    pthread_mutex_lock(&o->m);
++    int owned = o->owned, count = o->count; pthread_t owner = o->owner;
++    pthread_mutex_unlock(&o->m);
++    uint32_t owner_id = 0;
++    for (int i = 1; owned && i < MAX_K; i++)
++        if (kobj[i].type == K_THREAD && kobj[i].started && !kobj[i].finished && pthread_equal(kobj[i].th, owner)) { owner_id = uid_of(i); break; }
++    uint32_t v[16] = { 0x40, uid_of((int)(o - kobj)) };
++    memcpy(&v[2], o->name, 32);
++    v[10] = o->recursive ? 2 : 0; v[11] = work; v[13] = (uint32_t)count; v[14] = owner_id;
++    uint32_t n = LD32(info); if (n > 0x40) n = 0x40;
++    for (uint32_t off = 4; off + 4 <= n; off += 4) ST32(info + off, v[off / 4]);
++    c->r[0] = 0;
++}
+ void hlen_sceKernelDeleteLwMutex(CPU *c) {  /* sceKernelDeleteLwMutex(work) */
+     KObj *o = lw_get(c->r[0], K_LWMUTEX); if (o) kfree(o); ST32(c->r[0], 0); c->r[0] = 0;
+ }
+@@ -473,3 +491,21 @@ uint32_t rt_tpidruro(CPU *c) {
+     if (!o->tp_area) { o->tp_area = gheap_memalign(&g_heap, 16, 0x800); memset(MEM + o->tp_area, 0, 0x800); }
+     return o->tp_area;
+ }
++
++/* tambahan Toukiden */
++void hlen_sceKernelTryLockLwMutex(CPU *c) { KObj *o = lw_get(c->r[0], K_LWMUTEX); c->r[0] = o ? mtx_trylock(o, (int)c->r[1], ERR_LW_MUTEX_FAILED_TO_OWN) : ERR_UNKNOWN_UID; }
++void hlen_sceKernelPollEventFlag(CPU *c) {  /* (evid, bits, waitMode, outBits*) */
++    KObj *o = kget(c->r[0], K_EVF); if (!o) { c->r[0] = ERR_UNKNOWN_UID; return; }
++    uint32_t pat = c->r[1], mode = c->r[2], pout = c->r[3];
++    if (!pat) { c->r[0] = ERR_EVF_COND; return; }
++    pthread_mutex_lock(&o->m);
++    if (pout) ST32(pout, o->bits);
++    uint32_t r = 0x80028202u; /* SCE_KERNEL_ERROR_EVENT_COND */
++    if (evf_match(o->bits, pat, mode)) { r = 0; if (mode & 2) o->bits = 0; else if (mode & 4) o->bits &= ~pat; }
++    pthread_mutex_unlock(&o->m);
++    c->r[0] = r;
++}
++void hlen_sceKernelWaitThreadEndCB(CPU *c) { wait_end(c); }
++/* handler event thread tidak dipanggil */
++void hlen_sceKernelRegisterThreadEventHandler(CPU *c) { c->r[0] = 0x40F00001u; }
++void hlen_sceKernelUnregisterThreadEventHandler(CPU *c) { c->r[0] = 0; }
 diff --git a/TOOLS/recomp/hle/hle_stdio.c b/TOOLS/recomp/hle/hle_stdio.c
 index 5d94ffe..d13f77d 100644
 --- a/TOOLS/recomp/hle/hle_stdio.c
@@ -173,3 +237,95 @@ index 5d94ffe..d13f77d 100644
      FILE *r = NULL; pthread_mutex_lock(&files_lock);
      for (int i = 0; i < MAX_FILES; i++) if (files[i].f && files[i].guest == g) { r = files[i].f; break; }
      pthread_mutex_unlock(&files_lock); return r;
+diff --git a/TOOLS/recomp/hle/hle_time.c b/TOOLS/recomp/hle/hle_time.c
+index a50f5f0..dee9de6 100644
+--- a/TOOLS/recomp/hle/hle_time.c
++++ b/TOOLS/recomp/hle/hle_time.c
+@@ -85,3 +85,10 @@ void hlen_sceKernelGetStdin(CPU *c) { RET(0x20000); }
+ void hlen_sceKernelGetStdout(CPU *c) { RET(0x20001); }
+ void hlen_sceKernelGetStderr(CPU *c) { RET(0x20002); }
+ void hlen_sceKernelCallAbortHandler(CPU *c) { fprintf(stderr, "[guest] sceKernelCallAbortHandler(%08X, %08X) lr=%08X\n", c->r[0], c->r[1], c->r[14]); abort(); }
++
++void hlen_sceRtcGetTick(CPU *c) {  /* (SceDateTime*, SceRtcTick*) */
++    uint32_t d = c->r[0], out = c->r[1]; struct tm m; memset(&m, 0, sizeof m);
++    m.tm_year = LD16(d) - 1900; m.tm_mon = LD16(d + 2) - 1; m.tm_mday = LD16(d + 4);
++    m.tm_hour = LD16(d + 6); m.tm_min = LD16(d + 8); m.tm_sec = LD16(d + 10);
++    st64(out, (uint64_t)timegm(&m) * 1000000u + LD32(d + 12) + RTC_UNIX_EPOCH); c->r[0] = 0;
++}
+diff --git a/TOOLS/recomp/hle/hle_toukiden.c b/TOOLS/recomp/hle/hle_toukiden.c
+new file mode 100644
+index 0000000..ccf0a52
+--- /dev/null
++++ b/TOOLS/recomp/hle/hle_toukiden.c
+@@ -0,0 +1,56 @@
++/* HLE tambahan untuk Toukiden 2. NGS dan audio-out di sini BISU: cukup agar game
++   jalan; tidak ada suara dan callback voice-selesai tidak pernah dipanggil.
++   Tanda tangan mengikuti vita-headers psp2/ngs.h dan psp2/display.h. */
++#include <string.h>
++#include <time.h>
++#include <unistd.h>
++#include <stdint.h>
++#include "hle_util.h"
++
++#define RET0(n) void hlen_##n(CPU *c) { c->r[0] = 0; }
++
++/* ---- display */
++void hlen_sceDisplayGetRefreshRate(CPU *c) { float f = 59.94005f; uint32_t u; memcpy(&u, &f, 4); ST32(c->r[0], u); c->r[0] = 0; }
++void hlen_sceDisplayGetVcount(CPU *c) {
++    struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
++    c->r[0] = (uint32_t)(t.tv_sec * 60 + t.tv_nsec / 16683350);
++}
++void hlen_sceDisplayWaitSetFrameBufCB(CPU *c) { usleep(16683); c->r[0] = 0; }
++void hlen_sceDisplayWaitSetFrameBufMultiCB(CPU *c) { usleep(16683); c->r[0] = 0; }
++
++/* ---- NGS bisu. Handle = alamat di buffer milik game. */
++#define VOICE_STRIDE 0x400
++static void zero_guest(uint32_t a, uint32_t n) { for (uint32_t i = 0; i + 4 <= n; i += 4) ST32(a + i, 0); }
++void hlen_sceNgsSystemGetRequiredMemorySize(CPU *c) { ST32(c->r[1], 0x10000); c->r[0] = 0; }
++void hlen_sceNgsSystemInit(CPU *c) { ST32(c->r[3], c->r[0]); c->r[0] = 0; }
++void hlen_sceNgsRackGetRequiredMemorySize(CPU *c) { ST32(c->r[2], 0x100 + LD32(c->r[1] + 4) * VOICE_STRIDE); c->r[0] = 0; }
++void hlen_sceNgsRackInit(CPU *c) {  /* (system, bufferInfo*, desc*, rack*) */
++    uint32_t data = LD32(c->r[1]), size = LD32(c->r[1] + 4);
++    zero_guest(data, size); ST32(c->r[3], data); c->r[0] = 0;
++}
++void hlen_sceNgsRackGetVoiceHandle(CPU *c) { ST32(c->r[2], c->r[0] + 0x100 + c->r[1] * VOICE_STRIDE); c->r[0] = 0; }
++void hlen_sceNgsVoiceLockParams(CPU *c) {  /* (voice, module, paramsId, bufferInfo*) */
++    ST32(c->r[3], c->r[0] + 0x10); ST32(c->r[3] + 4, VOICE_STRIDE - 0x10); c->r[0] = 0;
++}
++void hlen_sceNgsPatchCreateRouting(CPU *c) { if (c->r[1]) ST32(c->r[1], 1); c->r[0] = 0; }
++void hlen_sceNgsPatchGetInfo(CPU *c) { if (c->r[1]) zero_guest(c->r[1], 8 + 16); if (c->r[2]) zero_guest(c->r[2], 20); c->r[0] = 0; }
++void hlen_sceNgsVoiceGetInfo(CPU *c) { zero_guest(c->r[1], 24); c->r[0] = 0; }
++void hlen_sceNgsVoiceGetStateData(CPU *c) { if (c->r[2]) zero_guest(c->r[2], c->r[3]); c->r[0] = 0; }
++#define VDEF(n, v) void hlen_##n(CPU *c) { c->r[0] = v; }
++VDEF(sceNgsVoiceDefGetCompressorBuss, 1) VDEF(sceNgsVoiceDefGetEqBuss, 2) VDEF(sceNgsVoiceDefGetMasterBuss, 3)
++VDEF(sceNgsVoiceDefGetReverbBuss, 4) VDEF(sceNgsVoiceDefGetSimpleAtrac9Voice, 5) VDEF(sceNgsVoiceDefGetSimpleVoice, 6)
++RET0(sceNgsPatchRemoveRouting) RET0(sceNgsRackRelease) RET0(sceNgsSystemLock) RET0(sceNgsSystemRelease)
++RET0(sceNgsSystemUnlock) RET0(sceNgsSystemUpdate) RET0(sceNgsVoiceBypassModule) RET0(sceNgsVoiceInit)
++RET0(sceNgsVoiceKeyOff) RET0(sceNgsVoiceKill) RET0(sceNgsVoicePatchSetVolumesMatrix) RET0(sceNgsVoicePause)
++RET0(sceNgsVoicePlay) RET0(sceNgsVoiceResume) RET0(sceNgsVoiceSetModuleCallback) RET0(sceNgsVoiceUnlockParams)
++
++/* ---- audio out bisu: hanya menjaga tempo */
++static uint32_t port_len[16], port_freq[16], nport;
++void hlen_sceAudioOutOpenPort(CPU *c) { uint32_t i = nport++ & 15; port_len[i] = c->r[1]; port_freq[i] = c->r[2]; c->r[0] = i; }
++void hlen_sceAudioOutOutput(CPU *c) { uint32_t i = c->r[0] & 15; if (port_freq[i]) usleep((uint64_t)port_len[i] * 1000000 / port_freq[i]); c->r[0] = 0; }
++RET0(sceAudioOutReleasePort) RET0(sceAudioOutSetVolume)
++void hlen_sceAudioOutGetAdopt(CPU *c) { c->r[0] = 1; }
++
++/* decoder audio bisu: sukses tanpa menghasilkan sampel */
++RET0(sceAudiodecInitLibrary) RET0(sceAudiodecTermLibrary) RET0(sceAudiodecCreateDecoder) RET0(sceAudiodecDeleteDecoder)
++RET0(sceAudiodecDecode) RET0(sceAudiodecClearContext) RET0(sceAudiodecGetInternalError)
+diff --git a/TOOLS/recomp/rt_host.c b/TOOLS/recomp/rt_host.c
+index 7ec4630..30a9c24 100644
+--- a/TOOLS/recomp/rt_host.c
++++ b/TOOLS/recomp/rt_host.c
+@@ -21,7 +21,9 @@ void recomp_unimpl(CPU *c, uint32_t addr) { (void)c; fprintf(stderr, "UNIMPL @0x
+ void recomp_trap(CPU *c, uint32_t addr) { (void)c; fprintf(stderr, "TRAP (bkpt/udf) @0x%08X\n", addr); abort(); }
+ void recomp_noreturn(CPU *c, uint32_t addr) { (void)c; fprintf(stderr, "NORETURN setelah 0x%08X\n", addr); exit(3); }
+ void hle_missing(CPU *c, const char *lib, const char *name, uint32_t nid) {
+-    (void)c; fprintf(stderr, "HLE belum ada: %s %s (0x%08X)\n", lib, name, nid); abort();
++    fprintf(stderr, "HLE belum ada: %s %s (0x%08X)\n", lib, name, nid);
++    if (!getenv("HLE_PROBE")) abort();
++    c->r[0] = 0; /* mode diagnosa saja: pura-pura sukses untuk melihat panggilan berikutnya */
+ }
+ 
+ /* memuat ELF modul Vita (dump terdekripsi: PT_LOAD pada vaddr asli) atau linked.elf (section) ke MEM.
