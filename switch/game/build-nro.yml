@@ -1,9 +1,12 @@
 # Salin sebagai .github/workflows/build-nro.yml di repo PRIVAT Anda (lihat switch/game/README.md).
-# Isi repo privat: folder dump/ berisi modul terdekripsi milik Anda. Hasil build adalah turunan kode game:
+# Modul terdekripsi milik Anda ada di folder dump/ pada branch "dump" repo privat itu. Hasil build adalah turunan kode game:
 # jangan dipindahkan ke tempat publik.
 name: toukiden-nro
 
 on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/build-nro.yml", "switch/game/**"]
   workflow_dispatch:
     inputs:
       ref:
@@ -26,12 +29,13 @@ jobs:
 
       - uses: actions/checkout@v4
         with:
+          ref: dump
           path: privat
 
       - uses: actions/checkout@v4
         with:
           repository: ifrittrifi/Toukiden-Switch
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.ref || github.sha }}
           path: tk
 
       - uses: actions/checkout@v4
