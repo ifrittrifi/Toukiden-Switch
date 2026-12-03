@@ -1,4 +1,4 @@
-# Build NRO. Hanya berjalan di repository privat: hasilnya turunan kode game.
+# Build NRO. Hasilnya turunan kode game.
 # Modul terdekripsi milik pemilik repo ada di folder dump/.
 name: toukiden-nro
 
@@ -16,12 +16,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
-      - name: Wajib repo privat
-        if: ${{ !github.event.repository.private }}
-        run: |
-          echo "::error::Jalankan hanya di repo privat."
-          exit 1
-
       - uses: actions/checkout@v4
         with:
           path: src
