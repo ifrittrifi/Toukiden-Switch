@@ -20,15 +20,8 @@ jobs:
         with:
           path: src
 
-      - uses: actions/checkout@v4
-        with:
-          repository: vitasdk/vita-headers
-          ref: c00157c2abd6dfa05c126e7f2f4efb29e8431ba6
-          path: vita-headers
-
-      # Repo MesaBO2-Switch privat: aktifkan Settings > Actions > General > Access
-      # "Accessible from repositories owned by ..." di repo itu.
-      - uses: ifrittrifi/MesaBO2-Switch@dd1c97dc3bdca3facbba2bc3ee4c09f8a057e550
+      # SDK Vulkan (NVK) diambil dari salinan di repo MesaBO2-Switch milik sendiri.
+      - uses: ifrittrifi/MesaBO2-Switch@39cdbe147eee9a29358e19f314d29b9f1cd9356b
 
       - name: Siapkan dump
         run: |
@@ -44,11 +37,11 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y llvm
 
       - name: Rekompilasi
-        run: sh src/TOOLS/ci/recompile.sh "$RUNNER_TEMP/dump" "$RUNNER_TEMP/work" "$PWD/vita-headers"
+        run: sh src/TOOLS/ci/recompile.sh "$RUNNER_TEMP/dump" "$RUNNER_TEMP/work" "$PWD/src/THIRD_PARTY/vita-headers"
 
       - name: Bangun NRO Vulkan (devkitA64)
         run: |
-          mesabo2="$RUNNER_WORKSPACE/../_actions/ifrittrifi/MesaBO2-Switch/dd1c97dc3bdca3facbba2bc3ee4c09f8a057e550"
+          mesabo2="$RUNNER_WORKSPACE/../_actions/ifrittrifi/MesaBO2-Switch/39cdbe147eee9a29358e19f314d29b9f1cd9356b"
           test -s "$mesabo2/src/elf_stubs.c"
           docker run --rm -e MESA_SDK=/mesa-sdk -e MESABO2=/mesabo2 \
             -v "$GITHUB_WORKSPACE/src:/src:ro" -v "$MESA_SDK:/mesa-sdk:ro" -v "$mesabo2:/mesabo2:ro" \
