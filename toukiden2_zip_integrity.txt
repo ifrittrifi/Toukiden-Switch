@@ -1,0 +1,3 @@
+TOUKIDEN 2 ZIP INTEGRITY
+Archive: /storage/emulated/0/ATOUKIDEN/PCSE00940.zip
+Result: PASS

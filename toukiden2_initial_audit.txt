@@ -1,0 +1,202 @@
+TOUKIDEN 2 - INITIAL ZIP AUDIT
+=======================================================
+Archive: /storage/emulated/0/ATOUKIDEN/PCSE00940.zip
+Total entries: 138
+Files: 124
+Directories: 14
+Uncompressed size: 2,917,456,864 bytes
+Compressed size: 2,598,275,931 bytes
+Integrity: PASS
+
+=== EXTENSION COUNTS ===
+.png: 80
+.mp4: 30
+.suprx: 4
+.bin: 2
+[no extension]: 2
+.idx: 1
+.g1l: 1
+.xml: 1
+.dat: 1
+.sfo: 1
+.trp: 1
+
+=== TOP LEVEL FOLDERS ===
+PCSE00940: 124 files
+
+=== IMPORTANT PATH MATCHES ===
+
+[eboot.bin] 1 matches
+  PCSE00940/eboot.bin
+
+[param.sfo] 1 matches
+  PCSE00940/sce_sys/param.sfo
+
+[sce_module] 4 matches
+  PCSE00940/sce_module/
+  PCSE00940/sce_module/libc.suprx
+  PCSE00940/sce_module/libfios2.suprx
+  PCSE00940/sce_module/libult.suprx
+
+[sce_sys] 93 matches
+  PCSE00940/sce_sys/
+  PCSE00940/sce_sys/about/
+  PCSE00940/sce_sys/about/right.suprx
+  PCSE00940/sce_sys/clearsign
+  PCSE00940/sce_sys/icon0.png
+  PCSE00940/sce_sys/keystone
+  PCSE00940/sce_sys/livearea/
+  PCSE00940/sce_sys/livearea/contents/
+  PCSE00940/sce_sys/livearea/contents/area_bg.png
+  PCSE00940/sce_sys/livearea/contents/area_frame3.png
+  PCSE00940/sce_sys/livearea/contents/area_gate.png
+  PCSE00940/sce_sys/livearea/contents/template.xml
+  PCSE00940/sce_sys/manual/
+  PCSE00940/sce_sys/manual/001.png
+  PCSE00940/sce_sys/manual/002.png
+  PCSE00940/sce_sys/manual/003.png
+  PCSE00940/sce_sys/manual/004.png
+  PCSE00940/sce_sys/manual/005.png
+  PCSE00940/sce_sys/manual/006.png
+  PCSE00940/sce_sys/manual/007.png
+  PCSE00940/sce_sys/manual/008.png
+  PCSE00940/sce_sys/manual/009.png
+  PCSE00940/sce_sys/manual/010.png
+  PCSE00940/sce_sys/manual/011.png
+  PCSE00940/sce_sys/manual/012.png
+  PCSE00940/sce_sys/manual/013.png
+  PCSE00940/sce_sys/manual/014.png
+  PCSE00940/sce_sys/manual/015.png
+  PCSE00940/sce_sys/manual/016.png
+  PCSE00940/sce_sys/manual/017.png
+  PCSE00940/sce_sys/manual/018.png
+  PCSE00940/sce_sys/manual/019.png
+  PCSE00940/sce_sys/manual/020.png
+  PCSE00940/sce_sys/manual/021.png
+  PCSE00940/sce_sys/manual/022.png
+  PCSE00940/sce_sys/manual/023.png
+  PCSE00940/sce_sys/manual/024.png
+  PCSE00940/sce_sys/manual/025.png
+  PCSE00940/sce_sys/manual/026.png
+  PCSE00940/sce_sys/manual/027.png
+  PCSE00940/sce_sys/manual/028.png
+  PCSE00940/sce_sys/manual/029.png
+  PCSE00940/sce_sys/manual/030.png
+  PCSE00940/sce_sys/manual/031.png
+  PCSE00940/sce_sys/manual/032.png
+  PCSE00940/sce_sys/manual/033.png
+  PCSE00940/sce_sys/manual/034.png
+  PCSE00940/sce_sys/manual/035.png
+  PCSE00940/sce_sys/manual/036.png
+  PCSE00940/sce_sys/manual/037.png
+  PCSE00940/sce_sys/manual/038.png
+  PCSE00940/sce_sys/manual/039.png
+  PCSE00940/sce_sys/manual/040.png
+  PCSE00940/sce_sys/manual/041.png
+  PCSE00940/sce_sys/manual/042.png
+  PCSE00940/sce_sys/manual/043.png
+  PCSE00940/sce_sys/manual/044.png
+  PCSE00940/sce_sys/manual/045.png
+  PCSE00940/sce_sys/manual/046.png
+  PCSE00940/sce_sys/manual/047.png
+  PCSE00940/sce_sys/manual/048.png
+  PCSE00940/sce_sys/manual/049.png
+  PCSE00940/sce_sys/manual/050.png
+  PCSE00940/sce_sys/manual/051.png
+  PCSE00940/sce_sys/manual/052.png
+  PCSE00940/sce_sys/manual/053.png
+  PCSE00940/sce_sys/manual/054.png
+  PCSE00940/sce_sys/manual/055.png
+  PCSE00940/sce_sys/manual/056.png
+  PCSE00940/sce_sys/manual/057.png
+  PCSE00940/sce_sys/manual/058.png
+  PCSE00940/sce_sys/manual/059.png
+  PCSE00940/sce_sys/manual/060.png
+  PCSE00940/sce_sys/manual/061.png
+  PCSE00940/sce_sys/manual/062.png
+  PCSE00940/sce_sys/manual/063.png
+  PCSE00940/sce_sys/manual/064.png
+  PCSE00940/sce_sys/manual/065.png
+  PCSE00940/sce_sys/manual/066.png
+  PCSE00940/sce_sys/manual/067.png
+  PCSE00940/sce_sys/manual/068.png
+  PCSE00940/sce_sys/manual/069.png
+  PCSE00940/sce_sys/manual/070.png
+  PCSE00940/sce_sys/manual/071.png
+  PCSE00940/sce_sys/manual/072.png
+  PCSE00940/sce_sys/manual/073.png
+  PCSE00940/sce_sys/manual/074.png
+  PCSE00940/sce_sys/nptitle.dat
+  PCSE00940/sce_sys/param.sfo
+  PCSE00940/sce_sys/pic0.png
+  PCSE00940/sce_sys/trophy/
+  PCSE00940/sce_sys/trophy/NPWR10256_00/
+  PCSE00940/sce_sys/trophy/NPWR10256_00/TROPHY.TRP
+
+[data] 8 matches
+  PCSE00940/LINKDATA.BIN
+  PCSE00940/LINKDATA.IDX
+  PCSE00940/data/
+  PCSE00940/data/mplt/
+  PCSE00940/data/mplt/icon/
+  PCSE00940/data/mplt/icon/credit.png
+  PCSE00940/data/mplt/sound/
+  PCSE00940/data/mplt/sound/BGM.g1l
+
+[linkdata] 2 matches
+  PCSE00940/LINKDATA.BIN
+  PCSE00940/LINKDATA.IDX
+
+=== 50 LARGEST FILES ===
+ 1,977,696,848 |  1,660,538,620 | PCSE00940/LINKDATA.BIN
+   197,196,024 |    196,218,951 | PCSE00940/data/mplt/sound/BGM.g1l
+   115,363,281 |    115,306,097 | PCSE00940/movie/movie028.mp4
+    64,531,325 |     64,477,411 | PCSE00940/movie/movie029.mp4
+    49,257,543 |     49,219,171 | PCSE00940/movie/movie011.mp4
+    47,295,272 |     47,266,860 | PCSE00940/movie/movie016.mp4
+    39,982,475 |     39,963,182 | PCSE00940/movie/movie018.mp4
+    38,171,920 |     38,150,023 | PCSE00940/movie/movie027.mp4
+    35,950,304 |     35,870,740 | PCSE00940/movie/movie002.mp4
+    32,132,439 |     32,091,882 | PCSE00940/movie/movie012.mp4
+    27,855,093 |     27,837,868 | PCSE00940/movie/movie020.mp4
+    27,615,255 |     27,603,116 | PCSE00940/movie/movie017.mp4
+    24,618,359 |     24,604,041 | PCSE00940/movie/movie025.mp4
+    21,411,611 |     21,378,427 | PCSE00940/movie/movie015.mp4
+    19,479,893 |     19,468,923 | PCSE00940/movie/movie022.mp4
+    18,713,377 |     18,704,509 | PCSE00940/movie/movie023.mp4
+    18,530,098 |     18,517,811 | PCSE00940/movie/movie024.mp4
+    15,908,855 |     15,901,343 | PCSE00940/movie/movie019.mp4
+    14,883,270 |     14,876,346 | PCSE00940/movie/movie014.mp4
+     8,800,411 |      8,795,566 | PCSE00940/movie/movie013.mp4
+     7,623,935 |      7,618,599 | PCSE00940/movie/movie021.mp4
+     7,307,425 |      7,301,312 | PCSE00940/movie/movie009.mp4
+     6,944,637 |      6,939,712 | PCSE00940/movie/movie006.mp4
+     6,751,055 |      6,745,296 | PCSE00940/movie/movie003.mp4
+     6,639,116 |      6,634,043 | PCSE00940/movie/movie007.mp4
+     6,462,848 |      6,421,610 | PCSE00940/sce_sys/trophy/NPWR10256_00/TROPHY.TRP
+     6,222,877 |      6,218,159 | PCSE00940/movie/movie004.mp4
+     5,544,532 |      5,539,961 | PCSE00940/movie/movie026.mp4
+     5,507,697 |      5,503,467 | PCSE00940/movie/movie005.mp4
+     5,174,432 |      5,174,432 | PCSE00940/eboot.bin
+     5,116,739 |      5,112,241 | PCSE00940/movie/movie008.mp4
+     4,780,467 |      4,761,563 | PCSE00940/movie/movie010.mp4
+     1,496,731 |      1,494,189 | PCSE00940/movie/movie001.mp4
+       937,661 |        937,661 | PCSE00940/sce_sys/manual/003.png
+       872,708 |        872,708 | PCSE00940/sce_sys/manual/066.png
+       871,844 |        871,844 | PCSE00940/sce_sys/manual/060.png
+       869,888 |        869,888 | PCSE00940/sce_sys/manual/064.png
+       866,517 |        866,517 | PCSE00940/sce_sys/manual/063.png
+       863,752 |        863,752 | PCSE00940/sce_sys/manual/001.png
+       855,609 |        855,609 | PCSE00940/sce_sys/manual/059.png
+       847,853 |        847,853 | PCSE00940/sce_sys/manual/065.png
+       844,076 |        844,076 | PCSE00940/sce_sys/manual/062.png
+       837,274 |        837,271 | PCSE00940/sce_sys/manual/061.png
+       806,525 |        806,519 | PCSE00940/sce_sys/manual/010.png
+       798,427 |        798,405 | PCSE00940/sce_sys/manual/067.png
+       791,478 |        791,461 | PCSE00940/sce_sys/manual/025.png
+       766,067 |        766,046 | PCSE00940/sce_sys/manual/024.png
+       755,584 |        755,567 | PCSE00940/sce_sys/manual/019.png
+       748,882 |        748,854 | PCSE00940/sce_sys/manual/026.png
+       732,248 |        732,216 | PCSE00940/sce_sys/manual/022.png
+
+=== ENCRYPTED ENTRIES: 0 ===
