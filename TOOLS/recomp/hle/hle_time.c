@@ -130,5 +130,5 @@ void hlen_sceKernelCallAbortHandler(CPU *c) { fprintf(stderr, "[guest] sceKernel
 void hlen_sceRtcConvertUtcToLocalTime(CPU *c) {  /* (const SceRtcTick *utc, SceRtcTick *local) */
     uint64_t t = (uint64_t)LD32(c->r[0]) | ((uint64_t)LD32(c->r[0] + 4) << 32);
     time_t s = (time_t)((t - RTC_UNIX_EPOCH) / 1000000u); struct tm m; localtime_r(&s, &m);
-    st64(c->r[1], t + (uint64_t)((int64_t)m.tm_gmtoff * 1000000)); c->r[0] = 0;
+    st64(c->r[1], t + (uint64_t)((utc_seconds(&m) - (int64_t)s) * 1000000)); c->r[0] = 0;
 }

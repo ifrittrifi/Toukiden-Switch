@@ -213,7 +213,7 @@ static void prof_sampler(void *arg) {
             int slot = -1;
             for (int j = 0; j < PROF_SLOTS; j++) if (prof_name[j][0] && !strcmp(prof_name[j], names[k])) slot = j;
             for (int j = 0; slot < 0 && j < PROF_SLOTS; j++) if (!prof_name[j][0]) { snprintf(prof_name[j], 32, "%s", names[k]); slot = j; }
-            if (slot >= 0 && prof_n[slot] < PROF_MAX) prof_pc[slot][prof_n[slot]++] = ctx.pc;
+            if (slot >= 0 && prof_n[slot] < PROF_MAX) prof_pc[slot][prof_n[slot]++] = ctx.pc.x;
             mutexUnlock(&prof_lock);
         }
     }
