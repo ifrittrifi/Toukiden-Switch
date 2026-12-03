@@ -1,11 +1,11 @@
 # Build NRO. Hanya berjalan di repository privat: hasilnya turunan kode game.
-# Modul terdekripsi milik pemilik repo ada di folder dump/ pada branch "dump".
+# Modul terdekripsi milik pemilik repo ada di folder dump/.
 name: toukiden-nro
 
 on:
   push:
     branches: [main]
-    paths: [".github/workflows/build-nro.yml", "SOURCE/**", "TOOLS/**", "THIRD_PARTY/**"]
+    paths: [".github/workflows/build-nro.yml", "dump/**", "SOURCE/**", "TOOLS/**", "THIRD_PARTY/**"]
   workflow_dispatch:
 
 permissions:
@@ -21,11 +21,6 @@ jobs:
         run: |
           echo "::error::Jalankan hanya di repo privat."
           exit 1
-
-      - uses: actions/checkout@v4
-        with:
-          ref: dump
-          path: privat
 
       - uses: actions/checkout@v4
         with:
@@ -45,10 +40,10 @@ jobs:
         run: |
           set -eu
           mkdir -p "$RUNNER_TEMP/dump"
-          if ls privat/dump/*.zip >/dev/null 2>&1; then
-            for z in privat/dump/*.zip; do unzip -o -j -q "$z" '*.elf' -d "$RUNNER_TEMP/dump"; done
+          if ls src/dump/*.zip >/dev/null 2>&1; then
+            for z in src/dump/*.zip; do unzip -o -j -q "$z" '*.elf' -d "$RUNNER_TEMP/dump"; done
           fi
-          if ls privat/dump/*.elf >/dev/null 2>&1; then cp privat/dump/*.elf "$RUNNER_TEMP/dump/"; fi
+          if ls src/dump/*.elf >/dev/null 2>&1; then cp src/dump/*.elf "$RUNNER_TEMP/dump/"; fi
           ls -l "$RUNNER_TEMP/dump"
 
       - name: Pasang dependensi

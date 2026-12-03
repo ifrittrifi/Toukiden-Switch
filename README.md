@@ -19,7 +19,7 @@ dan kompilasi berkas C di host.
 - `docs/` — format LINKDATA, catatan performa
 
 ## Build (GitHub Actions, repository harus privat)
-Modul terdekripsi milik pengguna ada di folder `dump/` pada branch `dump`:
+Modul terdekripsi milik pengguna ada di folder `dump/`:
 `eboot.elf`, `libc.elf`, `libfiber.elf`, `libult.elf`, `libsystemgesture.elf`.
 Workflow `toukiden-nro` menghasilkan artifact `Toukiden2-Switch` (NRO) dan
 `build-report`. MesaBO2-Switch harus mengizinkan akses dari repo ini
@@ -39,9 +39,11 @@ Jalankan lewat *title override* (tahan R saat membuka game), bukan Album.
   ("HLE belum ada") dan mengembalikan 0.
 
 ## Aturan data
-Jangan memasukkan dump, executable, kunci, atau aset game ke branch `main`.
-**Sebelum repository dijadikan publik:** hapus branch `dump`, serta artifact dan
-riwayat run `toukiden-nro`.
+**Repository ini harus tetap privat:** folder `dump/` berisi executable game dan
+tersimpan di riwayat git. Menghapus foldernya saja tidak cukup untuk
+menjadikannya publik; riwayat harus dibersihkan (atau buat repository baru), dan
+artifact serta riwayat run `toukiden-nro` dihapus. Jangan memasukkan kunci atau
+aset game lain.
 
 ## Lisensi dan asal kode
 GPL-2.0 (`LICENSE`). Basis: [SenranEV-Vita](https://github.com/ifrittrifi/SenranEV-Vita)
