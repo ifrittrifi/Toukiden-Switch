@@ -1,0 +1,86 @@
+TOUKIDEN 2 - IDX RECORD VALIDATION
+=================================================================
+IDX size: 438784
+Record stride: 32
+Record count: 13712
+LINKDATA.BIN size: 1977696848
+
+[1] FIELD STATISTICS
+offset: min=0 max=1977609504 unique=12561
+unpacked_size: min=0 max=185589760 unique=4435
+packed_size: min=0 max=185589760 unique=3187
+flags: min=0 max=1 unique=2
+
+[2] OFFSET VALIDATION
+Offsets within BIN bounds: 13712/13712
+Monotonic offsets: 13711/13711
+Contiguous next offsets: 10422/13711
+Nonzero packed records: 12561
+Zero packed records: 1151
+
+[3] SIZE RELATIONSHIPS
+Packed < unpacked: 6849
+Packed = unpacked: 4630
+Packed > unpacked: 1082
+
+[4] FLAG DISTRIBUTION
+0x1: 8969
+0x0: 4743
+
+[5] FIRST 30 RECORDS
+00000: offset=           0 unpacked=     65592 packed=      6400 flag=1
+00001: offset=        6400 unpacked=      8248 packed=      1280 flag=1
+00002: offset=        7680 unpacked=      3764 packed=      1536 flag=1
+00003: offset=        9216 unpacked=         0 packed=         0 flag=1
+00004: offset=        9216 unpacked=         0 packed=         0 flag=0
+00005: offset=        9216 unpacked=     33864 packed=      6144 flag=1
+00006: offset=       15360 unpacked=       356 packed=       356 flag=0
+00007: offset=       15728 unpacked=       384 packed=       384 flag=0
+00008: offset=       16112 unpacked=       532 packed=       532 flag=0
+00009: offset=       16656 unpacked=         0 packed=         0 flag=0
+00010: offset=       16656 unpacked=         0 packed=         0 flag=1
+00011: offset=       16656 unpacked=         0 packed=         0 flag=1
+00012: offset=       16656 unpacked=         0 packed=         0 flag=0
+00013: offset=       16656 unpacked=    344220 packed=    162688 flag=1
+00014: offset=      179344 unpacked=         0 packed=         0 flag=1
+00015: offset=      179344 unpacked=   3407984 packed=    764288 flag=1
+00016: offset=      943632 unpacked=   2097208 packed=    336384 flag=1
+00017: offset=     1280016 unpacked=      7911 packed=      7911 flag=0
+00018: offset=     1287936 unpacked=     28630 packed=     28630 flag=0
+00019: offset=     1316576 unpacked=     21482 packed=     21482 flag=0
+00020: offset=     1338064 unpacked=      9693 packed=      9693 flag=0
+00021: offset=     1347760 unpacked=      1934 packed=      1934 flag=0
+00022: offset=     1349696 unpacked=    547733 packed=    547733 flag=0
+00023: offset=     1897440 unpacked=    223964 packed=    223964 flag=0
+00024: offset=     2121408 unpacked=       504 packed=       504 flag=0
+00025: offset=     2121920 unpacked=   1177960 packed=   1177960 flag=0
+00026: offset=     3299888 unpacked=     12937 packed=     12937 flag=0
+00027: offset=     3312832 unpacked=         0 packed=         0 flag=0
+00028: offset=     3312832 unpacked=         0 packed=         0 flag=0
+00029: offset=     3312832 unpacked=         0 packed=         0 flag=0
+
+[6] LAST 20 RECORDS
+13692: offset=  1687046912 unpacked=      3920 packed=      3920 flag=0
+13693: offset=  1687050832 unpacked=       476 packed=       476 flag=0
+13694: offset=  1687051312 unpacked=     73260 packed=     73260 flag=0
+13695: offset=  1687124576 unpacked=     23368 packed=     23368 flag=0
+13696: offset=  1687147952 unpacked=     70512 packed=     70512 flag=0
+13697: offset=  1687218464 unpacked=     35176 packed=     35176 flag=0
+13698: offset=  1687253648 unpacked=     68364 packed=     68364 flag=0
+13699: offset=  1687322016 unpacked=     35568 packed=     35568 flag=0
+13700: offset=  1687357584 unpacked=    107028 packed=    107028 flag=0
+13701: offset=  1687464624 unpacked=      8808 packed=      8808 flag=0
+13702: offset=  1687473440 unpacked=         0 packed=         0 flag=0
+13703: offset=  1687473440 unpacked=         0 packed=         0 flag=0
+13704: offset=  1687473440 unpacked=         0 packed=         0 flag=0
+13705: offset=  1687473440 unpacked=         0 packed=         0 flag=0
+13706: offset=  1687473440 unpacked=         0 packed=         0 flag=0
+13707: offset=  1687473440 unpacked= 185589760 packed= 185589760 flag=0
+13708: offset=  1873063200 unpacked=     47104 packed=     47104 flag=0
+13709: offset=  1873110304 unpacked= 104491008 packed= 104491008 flag=0
+13710: offset=  1977601312 unpacked=      8192 packed=      8192 flag=0
+13711: offset=  1977609504 unpacked=     87343 packed=     87343 flag=0
+
+[7] CONCLUSION
+This report tests a candidate 32-byte record layout.
+The field meanings are not yet confirmed.
