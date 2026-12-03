@@ -244,6 +244,9 @@ struct AacDecoderState : public DecoderState {
 };
 
 struct PlayerState {
+    // Audio dan video diambil dari thread guest yang berbeda; format dan antrean paket dipakai bersama.
+    std::recursive_mutex mutex;
+
     std::string video_playing;
     std::queue<std::string> videos_queue;
 

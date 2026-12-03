@@ -28,6 +28,7 @@ extern "C" {
 #include <cassert>
 
 uint64_t PlayerState::get_framerate_microseconds() {
+    const std::lock_guard<std::recursive_mutex> lock(mutex);
     if (!format || video_stream_id < 0)
         return 33333;
     AVRational rational = format->streams[video_stream_id]->avg_frame_rate;
@@ -41,6 +42,7 @@ static uint64_t to_milliseconds(int64_t time, AVRational time_base) {
 }
 
 uint64_t PlayerState::get_duration_ms(int32_t stream_id) {
+    const std::lock_guard<std::recursive_mutex> lock(mutex);
     if (!format || stream_id < 0)
         return 0;
     const AVStream *stream = format->streams[stream_id];
@@ -50,6 +52,7 @@ uint64_t PlayerState::get_duration_ms(int32_t stream_id) {
 }
 
 uint64_t PlayerState::get_start_time_ms(int32_t stream_id) {
+    const std::lock_guard<std::recursive_mutex> lock(mutex);
     if (!format || stream_id < 0)
         return 0;
     const AVStream *stream = format->streams[stream_id];
@@ -57,6 +60,7 @@ uint64_t PlayerState::get_start_time_ms(int32_t stream_id) {
 }
 
 DecoderSize PlayerState::get_size() {
+    const std::lock_guard<std::recursive_mutex> lock(mutex);
     if (video_context)
         return { { static_cast<uint32_t>(video_context->width), static_cast<uint32_t>(video_context->height) } };
 
@@ -64,11 +68,13 @@ DecoderSize PlayerState::get_size() {
 }
 
 void PlayerState::pop_video() {
+    const std::lock_guard<std::recursive_mutex> lock(mutex);
     switch_video(videos_queue.front());
     videos_queue.pop();
 }
 
 void PlayerState::free_video() {
+    const std::lock_guard<std::recursive_mutex> lock(mutex);
     if (video_context)
         avcodec_free_context(&video_context);
 
@@ -95,6 +101,7 @@ void PlayerState::free_video() {
 
 // Gagal membuka video tidak mematikan game: pemutar dibiarkan "selesai" (video_playing kosong).
 void PlayerState::switch_video(const std::string &path) {
+    const std::lock_guard<std::recursive_mutex> lock(mutex);
     free_video();
     video_stream_id = audio_stream_id = -1;
 
@@ -148,13 +155,15 @@ bool PlayerState::next_packet(int32_t stream_id) {
             this_queue.pop();
 
             if (stream_id == video_stream_id) {
-                int err = avcodec_send_packet(video_context, this_packet);
-                assert(err == 0);
+                // paket yang ditolak dekoder dibuang saja; paket berikutnya diambil pemanggil
+                if (avcodec_send_packet(video_context, this_packet) < 0)
+                    LOG_WARN_ONCE("Skipped a bad video packet");
             }
 
             if (stream_id == audio_stream_id) {
-                int err = avcodec_send_packet(audio_context, this_packet);
-                assert(err == 0);
+                // paket yang ditolak dekoder dibuang saja; paket berikutnya diambil pemanggil
+                if (avcodec_send_packet(audio_context, this_packet) < 0)
+                    LOG_WARN_ONCE("Skipped a bad audio packet");
             }
 
             av_packet_free(&this_packet);
@@ -174,6 +183,7 @@ bool PlayerState::next_packet(int32_t stream_id) {
 }
 
 std::vector<int16_t> PlayerState::receive_audio() {
+    const std::lock_guard<std::recursive_mutex> lock(mutex);
     if (audio_stream_id < 0)
         return {};
 
@@ -229,6 +239,7 @@ std::vector<int16_t> PlayerState::receive_audio() {
 }
 
 std::vector<uint8_t> PlayerState::receive_video() {
+    const std::lock_guard<std::recursive_mutex> lock(mutex);
     if (video_stream_id < 0)
         return {};
 
@@ -272,6 +283,7 @@ std::vector<uint8_t> PlayerState::receive_video() {
 }
 
 void PlayerState::queue(const std::string &path) {
+    const std::lock_guard<std::recursive_mutex> lock(mutex);
     if (fs::exists(path)) {
         LOG_INFO("Queued video: '{}'.", path);
         if (video_playing.empty())
