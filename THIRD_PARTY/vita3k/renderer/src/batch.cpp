@@ -1,0 +1,504 @@
+// Vita3K emulator project
+// Copyright (C) 2026 Vita3K team
+//
+// This program is free software; you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation; either version 2 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along
+// with this program; if not, write to the Free Software Foundation, Inc.,
+// 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+
+#include <cstdio>
+#include <renderer/commands.h>
+#include <renderer/driver_functions.h>
+#include <renderer/functions.h>
+#include <renderer/state.h>
+#include <renderer/types.h>
+
+#include <renderer/vulkan/types.h>
+
+#include <array>
+#include <chrono>
+#include <config/state.h>
+#include <display/state.h>
+#include <functional>
+#include <mem/functions.h>
+#include <mem/state.h>
+#ifndef SENRAN_PORT
+#include <overlay/display_manager.h>
+#include <overlay/shader_precompile_progress.h>
+#else
+#include <renderer/texture_cache.h>
+#endif
+#include <util/log.h>
+
+#include <memory>
+#include <thread>
+
+#ifdef TRACY_ENABLE
+#include <tracy/Tracy.hpp>
+#include <util/tracy.h>
+#endif
+
+struct FeatureState;
+
+namespace renderer {
+Command *generic_command_allocate() {
+    return new Command;
+}
+
+void generic_command_free(Command *cmd) {
+    delete cmd;
+}
+
+void complete_command(State &state, CommandHelper &helper, const int code) {
+    auto lock = std::unique_lock(state.command_finish_one_mutex);
+    helper.complete(code);
+    state.command_finish_one.notify_all();
+}
+
+bool is_cmd_ready(MemState &mem, CommandList &command_list) {
+    // we check if the cmd starts with a WaitSyncObject and if this is the case if it is ready
+    if (!command_list.first || command_list.first->opcode != CommandOpcode::WaitSyncObject)
+        return true;
+
+    SceGxmSyncObject *sync = reinterpret_cast<Ptr<SceGxmSyncObject> *>(&command_list.first->data[0])->get(mem);
+    const uint32_t timestamp = *reinterpret_cast<uint32_t *>(&command_list.first->data[sizeof(uint32_t)]);
+
+    return sync->timestamp_current >= timestamp;
+}
+
+static renderer::SyncWaitResult wait_cmd(MemState &mem, CommandList &command_list) {
+    // we assume here that the cmd starts with a WaitSyncObject
+
+    SceGxmSyncObject *sync = reinterpret_cast<Ptr<SceGxmSyncObject> *>(&command_list.first->data[0])->get(mem);
+    const uint32_t timestamp = *reinterpret_cast<uint32_t *>(&command_list.first->data[sizeof(uint32_t)]);
+
+    // wait 500 micro seconds and then return in case should_display is set to true
+    return renderer::wishlist(sync, timestamp, 500);
+}
+
+// commands that neither signal the guest nor read guest memory written by a surface readback
+static bool can_run_before_readbacks(CommandOpcode opcode) {
+    switch (opcode) {
+    case CommandOpcode::Draw:
+    case CommandOpcode::SetState:
+    case CommandOpcode::SetContext:
+    case CommandOpcode::SyncSurfaceData:
+    case CommandOpcode::WaitSyncObject:
+    case CommandOpcode::NewFrame:
+        return true;
+    default:
+        return false;
+    }
+}
+
+#if defined(SENRAN_PORT) && defined(__SWITCH__)
+} // namespace renderer
+extern "C" void senran_count_command(int kind, uint64_t ns);   // frame_vulkan.cpp
+extern "C" int switch_config(const char *key);   // switch_setup.c
+namespace renderer {
+// urutan sama dengan nama di frame_vulkan.cpp
+static int senran_command_kind(CommandOpcode opcode) {
+    switch (opcode) {
+    case CommandOpcode::Draw: return 0;
+    case CommandOpcode::SetState: return 1;
+    case CommandOpcode::SetContext: return 2;
+    case CommandOpcode::SyncSurfaceData: return 3;
+    case CommandOpcode::WaitSyncObject: return 4;
+    case CommandOpcode::TransferCopy:
+    case CommandOpcode::TransferDownscale:
+    case CommandOpcode::TransferFill: return 5;
+    default: return 6;
+    }
+}
+#endif
+
+static void process_batch(renderer::State &state, const FeatureState &features, MemState &mem, Config &config, CommandList &command_list) {
+#ifdef TRACY_ENABLE
+    TRACY_FUNC_COMMANDS(process_batch);
+    if (_tracy_activation_state) {
+        size_t cmd_count = 0;
+        for (Command *c = command_list.first; c != nullptr; c = c->next) {
+            cmd_count++;
+        }
+        ZoneTextF("Commands: %zu", cmd_count);
+    }
+#endif
+
+    using CommandHandlerFunc = decltype(cmd_handle_set_context);
+
+    const static std::map<CommandOpcode, CommandHandlerFunc *> handlers = {
+        { CommandOpcode::SetContext, cmd_handle_set_context },
+        { CommandOpcode::SyncSurfaceData, cmd_handle_sync_surface_data },
+        { CommandOpcode::MidSceneFlush, cmd_handle_mid_scene_flush },
+        { CommandOpcode::CreateContext, cmd_handle_create_context },
+        { CommandOpcode::CreateRenderTarget, cmd_handle_create_render_target },
+        { CommandOpcode::MemoryMap, cmd_handle_memory_map },
+        { CommandOpcode::MemoryUnmap, cmd_handle_memory_unmap },
+        { CommandOpcode::Draw, cmd_handle_draw },
+        { CommandOpcode::TransferCopy, cmd_handle_transfer_copy },
+        { CommandOpcode::TransferDownscale, cmd_handle_transfer_downscale },
+        { CommandOpcode::TransferFill, cmd_handle_transfer_fill },
+        { CommandOpcode::Nop, cmd_handle_nop },
+        { CommandOpcode::SetState, cmd_handle_set_state },
+        { CommandOpcode::SignalSyncObject, cmd_handle_signal_sync_object },
+        { CommandOpcode::WaitSyncObject, cmd_handle_wait_sync_object },
+        { CommandOpcode::SignalNotification, cmd_handle_notification },
+        { CommandOpcode::SetScreenFilter, cmd_handle_set_screen_filter },
+        { CommandOpcode::NewFrame, cmd_new_frame },
+        { CommandOpcode::DestroyRenderTarget, cmd_handle_destroy_render_target },
+        { CommandOpcode::DestroyContext, cmd_handle_destroy_context }
+    };
+
+    // the guest may have written textures since the previous command list
+    state.get_texture_cache()->invalidate_hashes();
+
+    if (command_list.context)
+        state.context = command_list.context;
+
+    Command *cmd = command_list.first;
+
+    // Take a batch, and execute it. Hope it's not too large
+    do {
+        if (cmd == nullptr) {
+            break;
+        }
+
+        if (state.has_pending_readbacks() && !can_run_before_readbacks(cmd->opcode))
+            state.complete_readbacks(mem, true);
+
+        // draws and state changes neither write guest memory nor let the guest write it in between
+        if (cmd->opcode != CommandOpcode::Draw && cmd->opcode != CommandOpcode::SetState)
+            state.get_texture_cache()->invalidate_hashes();
+
+        auto handler = handlers.find(cmd->opcode);
+        if (handler == handlers.end()) {
+            LOG_ERROR("Unimplemented command opcode {}", static_cast<int>(cmd->opcode));
+        } else {
+            CommandHelper helper(cmd);
+#if defined(SENRAN_PORT) && defined(__SWITCH__)
+            const int kind = senran_command_kind(cmd->opcode);
+            const auto command_began = std::chrono::steady_clock::now();
+#endif
+            handler->second(state, mem, config, helper, features, command_list.context);
+#if defined(SENRAN_PORT) && defined(__SWITCH__)
+            senran_count_command(kind, std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - command_began).count());
+#endif
+        }
+
+        Command *last_cmd = cmd;
+        cmd = cmd->next;
+
+        if (command_list.context) {
+            command_list.context->free_func(last_cmd);
+        } else {
+            generic_command_free(last_cmd);
+        }
+    } while (true);
+}
+
+static size_t process_batches_until_display(renderer::State &state, const FeatureState &features, MemState &mem, Config &config, int64_t max_wait_ms) {
+    auto max_time = duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count() + max_wait_ms;
+    size_t batches_processed = 0;
+
+    while (!state.should_display) {
+        if (state.render_abort.load(std::memory_order_relaxed))
+            return batches_processed;
+
+        // overlay requested an async present
+        if (state.async_flip_requested.load(std::memory_order_relaxed))
+            return batches_processed;
+
+        if (state.has_pending_readbacks()) {
+            state.complete_readbacks(mem, false);
+            // nothing else to do, so waiting for the GPU costs nothing
+            auto next = state.command_buffer_queue.top(1);
+            if (!next || !is_cmd_ready(mem, *next))
+                state.complete_readbacks(mem, true);
+        }
+
+        // Try to wait for a batch (about 2 or 3ms, game should be fast for this)
+        auto cmd_list = state.command_buffer_queue.top(3);
+
+        if (!cmd_list || !is_cmd_ready(mem, *cmd_list)) {
+            // beginning of the game or homebrew not using gxm
+            if (state.context == nullptr)
+                return batches_processed;
+
+#if defined(SENRAN_PORT) && defined(__SWITCH__)
+            // Port: pra-kompilasi tidak lagi menahan startup. Satu pasangan shader disusun tiap antrean game kosong
+            // (game sedang menghitung/memuat), lalu loop lanjut agar perintah yang masuk tetap segera diproses.
+            if (state.precompile_requested && !state.precompile_complete.load(std::memory_order_relaxed)) {
+                const int total = static_cast<int>(state.precompile_queue.size());
+                if (state.precompile_progress < total) {
+                    state.precompile_shader(state.precompile_queue[state.precompile_progress++]);
+                    continue;
+                }
+                state.precompile_queue.clear();
+                state.precompile_complete.store(true, std::memory_order_release);
+                std::fprintf(stderr, "[shader] pra-kompilasi selesai di latar: %d pasangan\n", total);
+            }
+#endif
+
+            renderer::SyncWaitResult wait_result = renderer::SyncWaitResult::TimedOut;
+            if (cmd_list)
+                wait_result = wait_cmd(mem, *cmd_list);
+            if (!cmd_list || wait_result != renderer::SyncWaitResult::Ready) {
+                if (wait_result == renderer::SyncWaitResult::Shutdown)
+                    return batches_processed;
+
+                if (state.async_flip_requested.load(std::memory_order_relaxed))
+                    return batches_processed;
+
+                auto curr_time = duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+                if (curr_time >= max_time)
+                    // display a frame even though the game is not diplaying anything
+                    return batches_processed;
+
+                // this mean the command is still not ready, check if we can display it again
+                continue;
+            }
+        }
+
+#ifdef TRACY_ENABLE
+        if (TracyIsConnected) {
+            TracyPlot("Command Queue Depth", static_cast<int64_t>(state.command_buffer_queue.size()));
+        }
+#endif
+
+        cmd_list = state.command_buffer_queue.pop();
+        if (!cmd_list)
+            return batches_processed;
+        process_batch(state, features, mem, config, *cmd_list);
+        batches_processed++;
+    }
+
+    return batches_processed;
+}
+
+size_t process_batches(renderer::State &state, const FeatureState &features, MemState &mem, Config &config, int64_t max_wait_ms) {
+    const auto batches = process_batches_until_display(state, features, mem, config, max_wait_ms);
+    // the game may wait on these notifications while we present
+    state.complete_readbacks(mem, true);
+    return batches;
+}
+
+void reset_command_list(CommandList &command_list) {
+    command_list.first = nullptr;
+    command_list.last = nullptr;
+}
+
+#if defined(SENRAN_PORT) && defined(__SWITCH__)
+} // namespace renderer
+extern "C" void switch_spread_thread(const char *role, int preferred);   // switch_setup.c
+namespace renderer {
+#endif
+
+static void render_loop(renderer::State &state, DisplayState &display, GxmState &gxm, MemState &mem, Config &config) {
+#if defined(SENRAN_PORT) && defined(__SWITCH__)
+    switch_spread_thread("renderer", 1);
+#endif
+#if defined(SENRAN_PORT) && defined(__SWITCH__)
+    if (false) {   // diganti penyusunan di latar (process_batches_until_display)
+#else
+    if (state.precompile_requested) {
+#endif
+#ifndef SENRAN_PORT
+        auto progress_overlay = state.overlay_manager
+            ? state.overlay_manager->create<overlay::shader_precompile_progress>()
+            : std::shared_ptr<overlay::shader_precompile_progress>();
+
+        if (progress_overlay && !state.precompile_bg_path.empty()) {
+            auto bg = std::make_unique<overlay::image_info>(state.precompile_bg_path);
+            if (bg->get_data())
+                progress_overlay->set_background_image(std::move(bg));
+        }
+
+#else
+        struct NoOverlay { void set_progress(int, int) {} void set_background_only() {} };
+        NoOverlay *progress_overlay = nullptr;
+#endif
+        const int total = static_cast<int>(state.precompile_queue.size());
+        state.precompile_total = total;
+
+        for (int i = 0; i < total && !state.render_abort.load(std::memory_order_relaxed); ++i) {
+            if (!state.set_current())
+                break;
+
+            state.precompile_shader(state.precompile_queue[i]);
+            state.precompile_progress = i + 1;
+
+            if (progress_overlay) {
+                progress_overlay->set_progress(i + 1, total);
+                state.render_frame(display, gxm, mem);
+                state.swap_window();
+            }
+        }
+
+        state.precompile_queue.clear();
+
+        if (progress_overlay) {
+            if (!state.set_current()) {
+                state.done_current();
+                return;
+            }
+            progress_overlay->set_background_only();
+            state.render_frame(display, gxm, mem);
+            state.swap_window();
+        }
+
+        state.precompile_complete.store(true, std::memory_order_release);
+    }
+
+#ifndef SENRAN_PORT
+    if (!state.precompile_requested
+        && state.overlay_manager
+        && !state.precompile_bg_path.empty()) {
+        auto loading = state.overlay_manager->create<overlay::shader_precompile_progress>();
+        if (loading) {
+            if (!state.set_current()) {
+                state.done_current();
+                return;
+            }
+            auto bg = std::make_unique<overlay::image_info>(state.precompile_bg_path);
+            if (bg->get_data())
+                loading->set_background_image(std::move(bg));
+            loading->set_background_only();
+            state.render_frame(display, gxm, mem);
+            state.swap_window();
+        }
+    }
+
+#endif
+#ifdef TRACY_ENABLE
+    uint64_t last_vblank_count = display.vblank_count.load(std::memory_order_relaxed);
+    auto last_frame_time = std::chrono::steady_clock::now();
+#endif
+
+    while (!state.render_abort.load(std::memory_order_relaxed)) {
+#ifdef TRACY_ENABLE
+        ZoneScopedN("Game rendering");
+#endif
+        if (!state.set_current())
+            break;
+
+        size_t batches_processed = process_batches(state, state.features, mem, config, 500);
+
+        if (state.paused.load(std::memory_order_relaxed) && !config.current_config.v_sync)
+            std::this_thread::sleep_for(std::chrono::milliseconds(16));
+
+        if (state.render_abort.load(std::memory_order_relaxed))
+            break;
+
+#ifndef SENRAN_PORT
+        if (state.overlay_manager) {
+            auto precompile = state.overlay_manager->get<overlay::shader_precompile_progress>();
+            if (precompile) {
+                DisplayFrameInfo peek;
+                {
+                    std::lock_guard<std::mutex> guard(display.display_info_mutex);
+                    peek = display.next_rendered_frame;
+                }
+                if (peek.base) {
+                    state.overlay_manager->remove<overlay::shader_precompile_progress>();
+                }
+            }
+        }
+
+#endif
+        state.render_frame(display, gxm, mem);
+        state.swap_window();
+        state.async_flip_requested.store(false, std::memory_order_relaxed);
+
+#ifdef TRACY_ENABLE
+        const uint64_t current_vblank = display.vblank_count.load(std::memory_order_relaxed);
+        const uint64_t delta_vblank = current_vblank - last_vblank_count;
+        last_vblank_count = current_vblank;
+
+        const auto now = std::chrono::steady_clock::now();
+        const double frame_time_ms = std::chrono::duration<double, std::milli>(now - last_frame_time).count();
+        last_frame_time = now;
+
+        if (TracyIsConnected) {
+            uint64_t total_mapped = 0;
+            {
+                const std::lock_guard<std::mutex> lock(mem.generation_mutex);
+                total_mapped = (static_cast<uint64_t>(mem.allocator.max_offset) * 4096U) - mem_available(mem);
+            }
+
+            TracyPlotConfig("Frame Time (ms)", tracy::PlotFormatType::Number, false, true, 0);
+            TracyPlotConfig("VBlanks / Frame", tracy::PlotFormatType::Number, true, false, 0);
+            TracyPlotConfig("Batches / Frame", tracy::PlotFormatType::Number, true, false, 0);
+            TracyPlotConfig("Game Memory: Total Allocated", tracy::PlotFormatType::Memory, true, true, 0);
+
+            TracyPlot("Frame Time (ms)", frame_time_ms);
+            TracyPlot("VBlanks / Frame", static_cast<int64_t>(delta_vblank));
+            TracyPlot("Batches / Frame", static_cast<int64_t>(batches_processed));
+            TracyPlot("Game Memory: Total Allocated", static_cast<int64_t>(total_mapped));
+
+            ZoneTextF("VBlanks: %llu | Batches: %zu | Frame Time: %.2f ms", static_cast<unsigned long long>(delta_vblank), batches_processed, frame_time_ms);
+
+            uint32_t width = 0, height = 0;
+            std::vector<uint32_t> frame_buf = state.dump_frame(display, width, height);
+            if (!frame_buf.empty() && width > 0 && height > 0) {
+                constexpr uint32_t image_width = 480;
+                constexpr uint32_t image_height = 272;
+                static std::array<uint32_t, image_width * image_height> frame_image;
+
+                // An upscaled dump can be too big, so always downscale it to 480x272
+                for (uint32_t y = 0; y < image_height; ++y) {
+                    const uint32_t source_y = y * height / image_height;
+                    for (uint32_t x = 0; x < image_width; ++x) {
+                        const uint32_t source_x = x * width / image_width;
+                        frame_image[y * image_width + x] = frame_buf[source_y * width + source_x] | 0xFF000000;
+                    }
+                }
+
+                FrameImage(frame_image.data(), image_width, image_height, 0, false);
+            }
+        }
+        FrameMark;
+#endif
+    }
+
+    state.done_current();
+}
+
+void start_render_thread(State &state, DisplayState &display, GxmState &gxm, MemState &mem, Config &config) {
+    state.render_abort = false;
+    state.render_thread = std::make_unique<std::thread>(render_loop, std::ref(state), std::ref(display), std::ref(gxm), std::ref(mem), std::ref(config));
+}
+
+void stop_render_thread(State &state) {
+    state.render_abort = true;
+    state.command_buffer_queue.abort();
+    if (state.render_thread && state.render_thread->joinable())
+        state.render_thread->join();
+    state.render_thread.reset();
+
+    // lists that were never processed still own the payloads of their commands
+    auto pending = state.command_buffer_queue.take_all();
+    for (; !pending.empty(); pending.pop()) {
+        CommandList &list = pending.front();
+        for (Command *cmd = list.first; cmd != nullptr;) {
+            Command *next = cmd->next;
+            destroy_command_payload(*cmd);
+            if (list.context)
+                list.context->free_func(cmd);
+            else
+                generic_command_free(cmd);
+            cmd = next;
+        }
+    }
+    state.command_buffer_queue.reset();
+}
+
+} // namespace renderer

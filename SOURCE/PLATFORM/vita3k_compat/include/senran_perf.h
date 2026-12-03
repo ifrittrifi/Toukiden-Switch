@@ -1,0 +1,129 @@
+// senran_perf.h — pengukuran performa ringan (mengikuti panduan pemetaan pemborosan PES 2017): laporan berkala tiap 600 swap
+// dan catatan lonjakan (selang antar-swap > 70 ms). Dihitung: draw, draw yang dilewati (pipeline belum siap), jumlah dan
+// ms tunggu fence per jenis. Opsi config: perf_report (aktif bawaan). Belum dikompilasi/diuji.
+#pragma once
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+
+extern "C" int switch_config(const char *key);   // switch_setup.c
+#ifdef __SWITCH__
+extern "C" void switch_report_threads(uint64_t window_ns);   // beban CPU per thread (switch_setup.c)
+#endif
+
+namespace senran_perf {
+
+enum Wait { WAIT_SLOT, WAIT_RING, WAIT_FRAME, WAIT_SURFACE, WAIT_TEXTURE, WAIT_KINDS };
+inline const char *const wait_name[WAIT_KINDS] = { "slot-layar", "ring", "frame", "surface", "tekstur" };
+
+enum { CMD_KINDS = 7 };
+inline const char *const cmd_name[CMD_KINDS] = { "draw", "state", "context", "sync-surface", "tunggu-sync", "transfer", "lain" };
+inline std::atomic<uint64_t> cmd_count[CMD_KINDS], cmd_ns[CMD_KINDS];   // thread renderer: waktu per jenis perintah
+// thread game, jalur sceGxmDraw: uniform+program / tekstur+indeks / salinan vertex / renderer::draw
+enum Hle { HLE_UNIFORM, HLE_TEXTURE_INDEX, HLE_VERTEX, HLE_DRAW, HLE_KINDS };
+inline const char *const hle_name[HLE_KINDS] = { "uniform", "tekstur+indeks", "vertex", "draw" };
+inline std::atomic<uint64_t> hle_ns[HLE_KINDS];
+struct HleTimer {
+    std::chrono::steady_clock::time_point last = std::chrono::steady_clock::now();
+    void mark(Hle kind) {
+        const auto now = std::chrono::steady_clock::now();
+        hle_ns[kind] += std::chrono::duration_cast<std::chrono::nanoseconds>(now - last).count();
+        last = now;
+    }
+};
+inline std::atomic<uint32_t> swap_total{ 0 };   // jumlah swap sejak mulai (pipeline sinkron selama startup)
+inline std::atomic<uint64_t> draws{ 0 }, skipped{ 0 };
+inline std::atomic<uint64_t> wait_count[WAIT_KINDS], wait_ns[WAIT_KINDS];
+
+inline bool enabled() {
+    static const bool on = switch_config("perf_report") != 0;
+    return on;
+}
+
+struct ScopedWait {
+    Wait kind;
+    std::chrono::steady_clock::time_point t0;
+    explicit ScopedWait(Wait k) : kind(k), t0(enabled() ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{}) {}
+    ~ScopedWait() {
+        if (t0 == std::chrono::steady_clock::time_point{}) return;
+        wait_count[kind]++;
+        wait_ns[kind] += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
+    }
+};
+
+struct Snap { uint64_t draws, skipped, wc[WAIT_KINDS], wn[WAIT_KINDS], cn[CMD_KINDS], hn[HLE_KINDS]; };
+inline Snap snap() {
+    Snap s{ draws.load(), skipped.load(), {}, {}, {}, {} };
+    for (int i = 0; i < WAIT_KINDS; i++) { s.wc[i] = wait_count[i].load(); s.wn[i] = wait_ns[i].load(); }
+    for (int i = 0; i < CMD_KINDS; i++) s.cn[i] = cmd_ns[i].load();
+    for (int i = 0; i < HLE_KINDS; i++) s.hn[i] = hle_ns[i].load();
+    return s;
+}
+
+// dipanggil sekali per swap layar (thread render)
+inline void swap_tick() {
+    if (!enabled()) return;
+    using clk = std::chrono::steady_clock;
+    static clk::time_point last{}, win_start{};
+    static Snap win_snap{}, last_snap{};
+    static uint32_t swaps = 0, spikes = 0, since_spike = 1000;
+    static double recent[4] = {};
+    static uint32_t ridx = 0;
+    const auto now = clk::now();
+    const Snap cur = snap();
+    if (last == clk::time_point{}) { last = win_start = now; win_snap = last_snap = cur; return; }
+    const double ms = std::chrono::duration<double, std::milli>(now - last).count();
+    last = now;
+    recent[ridx++ & 3] = ms;
+    swaps++;
+    swap_total.store(swaps, std::memory_order_relaxed);
+    since_spike++;
+    if (ms > 70.0 && spikes < 60 && since_spike >= 10) {
+        spikes++;
+        since_spike = 0;
+        const double avg = (recent[0] + recent[1] + recent[2] + recent[3]) / 4.0;
+        double wait_ms = 0;
+        for (int i = 0; i < WAIT_KINDS; i++) wait_ms += double(cur.wn[i] - last_snap.wn[i]) / 1e6;
+        std::fprintf(stderr, "[perf] LONJAKAN %.0f ms (rata2 4 swap %.0f) draw=%llu dilewati=%llu tunggu-fence=%.0f ms swap#%u\n", ms, avg,
+                     (unsigned long long)(cur.draws - last_snap.draws), (unsigned long long)(cur.skipped - last_snap.skipped), wait_ms, swaps);
+    }
+    last_snap = cur;
+    if (swaps % 600 == 0) {
+        const double sec = std::chrono::duration<double>(now - win_start).count();
+        char line[1024];
+        int n = std::snprintf(line, sizeof line, "[perf] swap#%u fps=%.1f ms/frame=%.1f draw/frame=%.0f dilewati/frame=%.1f | tunggu:", swaps, 600.0 / sec,
+                              sec * 1000.0 / 600.0, double(cur.draws - win_snap.draws) / 600.0, double(cur.skipped - win_snap.skipped) / 600.0);
+        for (int i = 0; i < WAIT_KINDS && n < 600; i++)
+            n += std::snprintf(line + n, sizeof line - n, " %s=%.1fms", wait_name[i], double(cur.wn[i] - win_snap.wn[i]) / 1e6 / 600.0);
+        n += std::snprintf(line + n, sizeof line - n, " | thread-renderer ms/frame:");
+        double busy = 0;
+        for (int i = 0; i < CMD_KINDS && n < 700; i++) {
+            const double ms = double(cur.cn[i] - win_snap.cn[i]) / 1e6 / 600.0;
+            busy += ms;
+            n += std::snprintf(line + n, sizeof line - n, " %s=%.1f", cmd_name[i], ms);
+        }
+        n += std::snprintf(line + n, sizeof line - n, " total=%.1f | thread-game (jalur draw) ms/frame:", busy);
+        double hle = 0;
+        for (int i = 0; i < HLE_KINDS && n < 760; i++) {
+            const double ms = double(cur.hn[i] - win_snap.hn[i]) / 1e6 / 600.0;
+            hle += ms;
+            n += std::snprintf(line + n, sizeof line - n, " %s=%.1f", hle_name[i], ms);
+        }
+        std::snprintf(line + n, sizeof line - n, " total=%.1f\n", hle);
+        std::fputs(line, stderr);
+#ifdef __SWITCH__
+        switch_report_threads(static_cast<uint64_t>(sec * 1e9));
+#endif
+        win_start = now;
+        win_snap = cur;
+    }
+}
+
+}  // namespace senran_perf
+
+#ifdef SENRAN_PORT
+#define SENRAN_WAIT(kind) senran_perf::ScopedWait senran_wait_scope_(senran_perf::kind)
+#else
+#define SENRAN_WAIT(kind) ((void)0)
+#endif

@@ -1,4 +1,4 @@
-# Jangan pernah commit data game
+# Jangan pernah commit data game, modul, atau hasil rekompilasi
 *.zip
 *.bin
 *.BIN
@@ -7,12 +7,10 @@
 *.g1m
 *.g1l
 *.suprx
-*.png
-*.obj
+*.elf
+*.nro
 *.mp4
 __pycache__/
-switch/build/
-*.elf
-*.suprx
+*.pyc
 out/
 work/

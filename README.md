@@ -1,58 +1,48 @@
-# Toukiden 2 — PS Vita to Nintendo Switch
+# Toukiden 2 — port PS Vita (PCSE00940) ke Nintendo Switch
 
-Proyek riset dan rekayasa balik untuk mengevaluasi kemungkinan port native **Toukiden 2 versi PS Vita** ke **Nintendo Switch**.
+Rekompilasi statis ARMv7 → C, HLE sistem Vita, dan perender Vulkan (NVK) lewat
+SDK dari MesaBO2-Switch.
 
-> **Status:** Format aset utama mulai terbaca; penampil model uji berjalan di Switch ([switch/](switch/)). Belum ada port game yang bisa dimainkan.
->
-> Proyek ini hanya menyimpan dokumentasi, skrip analisis buatan proyek, dan laporan teknis. Jangan unggah dump game, executable asli, firmware, kunci, atau aset berhak cipta ke repository publik.
+**Status: belum ada NRO.** Belum pernah dikompilasi untuk Switch atau dijalankan
+di konsol.
 
-## Lingkungan kerja
+## Hasil uji sejauh ini (host x86_64, versi OpenGL, 2026-12-03)
+Layar judul, menu utama, dan pembuatan karakter (model 3D) tampil. Saat itu audio
+bisu, video dilewati, dan tombol ditekan otomatis. Pertarungan dan save belum
+diuji. Basis kode sekarang (Vulkan, audio, video) baru diuji sebatas rekompilasi
+dan kompilasi berkas C di host.
 
-- Sumber: dump PS Vita milik pengguna.
-- Arsip yang sedang diaudit: `PCSE00940.zip`.
-- Lingkungan analisis: Android + Termux.
-- Target akhir yang dievaluasi: aplikasi homebrew Nintendo Switch (`.nro`).
-- Repository: https://github.com/ifrittrifi/Toukiden-Switch
+## Struktur
+- `TOOLS/` — rekompiler, HLE, skrip build
+- `SOURCE/PLATFORM/` — lapisan Switch dan perekat perender
+- `THIRD_PARTY/` — Vita3K dan pustaka lain (lihat `THIRD_PARTY/README.md`)
+- `docs/` — format LINKDATA, catatan performa
 
-## Lokasi dump lokal
+## Build (GitHub Actions, repository harus privat)
+Modul terdekripsi milik pengguna ada di folder `dump/` pada branch `dump`:
+`eboot.elf`, `libc.elf`, `libfiber.elf`, `libult.elf`, `libsystemgesture.elf`.
+Workflow `toukiden-nro` menghasilkan artifact `Toukiden2-Switch` (NRO) dan
+`build-report`. MesaBO2-Switch harus mengizinkan akses dari repo ini
+(Settings → Actions → General → Access).
 
-```text
-/storage/emulated/0/ATOUKIDEN/PCSE00940.zip
+## Kartu SD
 ```
+/switch/Toukiden2-Switch/Toukiden2-Switch.nro
+/switch/Toukiden2-Switch/PCSE00940/     isi folder game + lima berkas .elf
+```
+Jalankan lewat *title override* (tahan R saat membuka game), bukan Album.
+`debug.log` dan `config.ini` dibuat di `/switch/Toukiden2-Switch/`.
 
-File dump tetap berada di perangkat lokal dan tidak menjadi bagian dari repository.
+## Kekurangan yang diketahui
+- `SceAudiodec` bisu.
+- Sejumlah fungsi sistem belum ada; dicatat sekali di `debug.log`
+  ("HLE belum ada") dan mengembalikan 0.
 
-## Prinsip teknis
+## Aturan data
+Jangan memasukkan dump, executable, kunci, atau aset game ke branch `main`.
+**Sebelum repository dijadikan publik:** hapus branch `dump`, serta artifact dan
+riwayat run `toukiden-nro`.
 
-1. Audit arsip dan identifikasi struktur paket sebelum ekstraksi.
-2. Identifikasi executable, modul, format aset, dan dependensi runtime berdasarkan bukti dari dump.
-3. Pelajari apakah logika game dapat dipertahankan melalui rekonstruksi atau penggunaan ulang komponen yang kompatibel.
-4. Pisahkan kode game dari layanan platform, rendering, audio, input, filesystem, dan sistem operasi.
-5. Jangan menganggap executable PS Vita dapat dijalankan langsung sebagai NRO. Arsitektur CPU, ABI, format executable, dan API platform harus dianalisis dan ditangani.
-6. Prioritaskan eksperimen kecil yang dapat diverifikasi sebelum membangun runtime besar.
-
-## Struktur repository
-
-- `AUDIT/ZIP/` — inventaris dan integritas arsip.
-- `AUDIT/EXECUTABLE/` — identifikasi dan analisis executable.
-- `AUDIT/MODULES/` — inventaris modul dan dependensi.
-- `AUDIT/ASSETS/` — format dan katalog aset.
-- `RESEARCH/` — catatan reverse engineering dan keputusan teknis.
-- `SCRIPTS/` — skrip analisis yang dibuat untuk proyek ini.
-- `ARCHIVES/` — arsip laporan teks yang telah dikurasi; bukan aset game.
-
-## Status dan progres
-
-Lihat [ROADMAP.md](ROADMAP.md) untuk tahapan, status, dan hasil yang sudah diverifikasi.
-
-## Batasan dan keamanan
-
-- Semua analisis dilakukan terhadap salinan dump yang pengguna berhak gunakan.
-- Jangan memasukkan data game berhak cipta ke repository publik.
-- Jangan membagikan kunci dekripsi, kredensial, atau material sensitif.
-- Catat versi alat, perintah, input, dan hasil agar temuan dapat direproduksi.
-- Bedakan hasil terverifikasi, hipotesis, dan hal yang belum diketahui.
-
-## Lisensi
-
-Dokumentasi dan skrip orisinal proyek dapat diberi lisensi terpisah setelah ditentukan. Hak atas Toukiden 2, kode game, merek dagang, dan aset terkait tetap milik pemegang haknya.
+## Lisensi dan asal kode
+GPL-2.0 (`LICENSE`). Basis: [SenranEV-Vita](https://github.com/ifrittrifi/SenranEV-Vita)
+commit `2076873`; perender dan modul dari Vita3K.
