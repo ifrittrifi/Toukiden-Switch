@@ -1,0 +1,366 @@
+TOUKIDEN 2 - LINKDATA RECORD SAMPLE PROBE
+========================================================================
+Sample count: 30
+Read limit: 10485760 bytes
+
+[RECORD 0]
+Offset: 0
+Unpacked size: 65592
+Packed size: 6400
+Flag: 1
+Read bytes: 256
+First 64 bytes: 00 00 04 00 01 00 00 00 38 00 01 00 36 18 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+Entropy: 4.3765
+SHA256 sample: 0347ee8aaabc4b4f097dd377cbd2af5d3d07a77e3270c8f0492410c224f17cf7
+Decompression test: no successful standard zlib/gzip test
+Signature: unknown
+
+[RECORD 6]
+Offset: 15360
+Unpacked size: 356
+Packed size: 356
+Flag: 0
+Read bytes: 256
+First 64 bytes: 47 58 50 00 01 05 50 03 64 01 00 00 c9 08 c2 c4 c7 fe ef 77 11 08 18 00 00 00 00 00 01 00 00 00 00 00 00 00 01 00 00 00 08 01 00 00 70 00 00 00 04 00 04 00 01 00 00 00 00 00 02 00 08 00 00 00
+Entropy: 2.6930
+SHA256 sample: 86d3d56f45b84e409016874a4a92705daaafed118a9c9f21bd76ddb8248e5274
+Decompression test: no successful standard zlib/gzip test
+Signature: unknown
+
+[RECORD 1]
+Offset: 6400
+Unpacked size: 8248
+Packed size: 1280
+Flag: 1
+Read bytes: 256
+First 64 bytes: 00 00 04 00 01 00 00 00 38 20 00 00 07 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+Entropy: 4.2687
+SHA256 sample: 41e627cba9cc24ce836b0b8f07f4945b572dd85ad158dd6f5470246cf810627b
+Decompression test: no successful standard zlib/gzip test
+Signature: unknown
+
+[RECORD 2]
+Offset: 7680
+Unpacked size: 3764
+Packed size: 1536
+Flag: 1
+Read bytes: 256
+First 64 bytes: 00 00 08 00 01 00 00 00 b4 0e 00 00 0d 05 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+Entropy: 4.3545
+SHA256 sample: a9abf92e44c0874fb498bb69012e4245e3d423a5a386d1a43cc1f90dd4303d1a
+Decompression test: no successful standard zlib/gzip test
+Signature: unknown
+
+[RECORD 5]
+Offset: 9216
+Unpacked size: 33864
+Packed size: 6144
+Flag: 1
+Read bytes: 256
+First 64 bytes: 00 00 01 00 01 00 00 00 48 84 00 00 10 17 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+Entropy: 4.3352
+SHA256 sample: d006d6c4fa789da77c7b29258da157515e749d646dc6cc2b2033fb75ae9377e4
+Decompression test: no successful standard zlib/gzip test
+Signature: unknown
+
+[RECORD 7]
+Offset: 15728
+Unpacked size: 384
+Packed size: 384
+Flag: 0
+Read bytes: 256
+First 64 bytes: 47 58 50 00 01 05 50 03 7d 01 00 00 b8 2f 76 b7 be 2a 10 53 0d 18 18 00 00 00 00 10 01 00 00 00 00 00 00 00 02 00 00 00 00 01 00 00 70 00 00 00 08 00 03 00 00 00 00 00 00 00 02 00 09 00 00 00
+Entropy: 2.9005
+SHA256 sample: 1850f2ca289e8023de6f1e236d97e0fd10954203e4643fa8204ea8a22dea9411
+Decompression test: no successful standard zlib/gzip test
+Signature: unknown
+
+[RECORD 8]
+Offset: 16112
+Unpacked size: 532
+Packed size: 532
+Flag: 0
+Read bytes: 256
+First 64 bytes: 47 58 50 00 01 05 50 03 13 02 00 00 56 ba 6b 3f c1 cf 7e d8 03 08 18 00 00 00 00 10 11 01 00 00 00 00 00 00 04 00 00 00 6c 01 00 00 70 00 00 00 0c 00 08 00 00 00 00 00 00 00 01 00 0f 00 00 00
+Entropy: 2.6939
+SHA256 sample: 2f03d079e4fd8d058de6e38f9b531ff371259ea548064f0c0b692cf8988f4d21
+Decompression test: no successful standard zlib/gzip test
+Signature: unknown
+
+[RECORD 13]
+Offset: 16656
+Unpacked size: 344220
+Packed size: 162688
+Flag: 1
+Read bytes: 256
+First 64 bytes: 00 00 01 00 06 00 00 00 9c 40 05 00 e6 6b 00 00 64 6c 00 00 9a 74 00 00 78 93 00 00 71 79 00 00 2d 20 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+Entropy: 4.6809
+SHA256 sample: a43e49bc82a1db4a0489919cb4b13e2bb35084a28bd13d730316e179bbd7a4de
+Decompression test: no successful standard zlib/gzip test
+Signature: unknown
+
+[RECORD 15]
+Offset: 179344
+Unpacked size: 3407984
+Packed size: 764288
+Flag: 1
+Read bytes: 256
+First 64 bytes: 00 00 03 00 12 00 00 00 70 00 34 00 39 6e 00 00 a9 b5 00 00 da 9d 00 00 5e a8 00 00 6b a3 00 00 99 b1 00 00 ca db 00 00 91 a9 00 00 18 f2 00 00 cf a7 00 00 2b a1 00 00 35 bd 00 00 9d 01 00 00
+Entropy: 5.2891
+SHA256 sample: 04b2c96124387693b2d58ff3d36aeec2fb0f972f870e378eb7c1c77bbd1c5061
+Decompression test: no successful standard zlib/gzip test
+Signature: unknown
+
+[RECORD 16]
+Offset: 943632
+Unpacked size: 2097208
+Packed size: 336384
+Flag: 1
+Read bytes: 256
+First 64 bytes: 00 00 03 00 0b 00 00 00 38 00 20 00 0a 9b 00 00 02 75 00 00 5a 7e 00 00 5e 9c 00 00 ff 81 00 00 19 6b 00 00 50 a9 00 00 0d 3c 00 00 4c 97 00 00 41 66 00 00 e7 23 00 00 00 00 00 00 00 00 00 00
+Entropy: 4.9296
+SHA256 sample: f1893f818b52bc2c86f5a41c58a3dd9e5d5a67ad86aac5ad65b7d3287c766439
+Decompression test: no successful standard zlib/gzip test
+Signature: unknown
+
+[RECORD 17]
+Offset: 1280016
+Unpacked size: 7911
+Packed size: 7911
+Flag: 0
+Read bytes: 256
+First 64 bytes: 4c 14 04 00 3b 01 0e 00 e7 1e 00 00 14 00 00 00 00 00 01 02 3a 11 00 00 42 11 00 00 88 13 00 00 d0 00 43 11 00 00 4b 11 00 00 89 13 00 00 d1 00 4c 11 00 00 56 11 00 00 8a 13 00 00 d2 00 57 11
+Entropy: 3.5883
+SHA256 sample: a0ab38524633e4f37a94caa30188b51936d2597933ad4db94d3d40717df7013d
+Decompression test: no successful standard zlib/gzip test
+Signature: unknown
+
+[RECORD 18]
+Offset: 1287936
+Unpacked size: 28630
+Packed size: 28630
+Flag: 0
+Read bytes: 256
+First 64 bytes: 4c 14 04 00 76 02 0e 00 d6 6f 00 00 14 00 00 00 00 00 01 02 74 22 00 00 7c 22 00 00 00 00 00 00 d0 00 91 22 00 00 99 22 00 00 01 00 00 00 d0 00 bd 22 00 00 c5 22 00 00 02 00 00 00 d1 00 da 22
+Entropy: 3.3004
+SHA256 sample: a2c6a9308bf2ad50e43366c393bf46236c661c210e1a567e02df617ba604a03a
+Decompression test: no successful standard zlib/gzip test
+Signature: unknown
+
+[RECORD 19]
+Offset: 1316576
+Unpacked size: 21482
+Packed size: 21482
+Flag: 0
+Read bytes: 256
+First 64 bytes: 4c 14 04 00 b5 03 0e 00 ea 53 00 00 14 00 00 00 00 00 01 02 e6 33 00 00 f0 33 00 00 10 27 00 00 00 00 f1 33 00 00 fb 33 00 00 11 27 00 00 00 00 fc 33 00 00 06 34 00 00 12 27 00 00 00 00 07 34
+Entropy: 3.0388
+SHA256 sample: f4658f0321090250a81e45f04ec53a1ff90de70d6d2f0000bca09dea90bc22c5
+Decompression test: no successful standard zlib/gzip test
+Signature: unknown
+
+[RECORD 20]
+Offset: 1338064
+Unpacked size: 9693
+Packed size: 9693
+Flag: 0
+Read bytes: 256
+First 64 bytes: 4c 14 04 00 f4 01 0e 00 dd 25 00 00 14 00 00 00 00 00 01 02 58 1b 00 00 63 1b 00 00 01 71 00 00 61 00 6c 1b 00 00 77 1b 00 00 99 3a 00 00 61 00 a0 1b 00 00 ab 1b 00 00 9a 3a 00 00 5e 00 d1 1b
+Entropy: 3.6894
+SHA256 sample: 6460da285fd829f3e259819b410f0193f5620c795aa52a414317709c21f3b3d3
+Decompression test: no successful standard zlib/gzip test
+Signature: unknown
+
+[RECORD 21]
+Offset: 1347760
+Unpacked size: 1934
+Packed size: 1934
+Flag: 0
+Read bytes: 256
+First 64 bytes: 4c 14 04 00 54 00 0e 00 8e 07 00 00 14 00 00 00 00 00 01 02 98 04 00 00 9e 04 00 00 20 4e 00 00 64 00 a6 04 00 00 ac 04 00 00 21 4e 00 00 64 00 bd 04 00 00 c3 04 00 00 22 4e 00 00 64 00 d1 04
+Entropy: 3.3684
+SHA256 sample: c6a2d8419f7d19efdb8cd127f062af8118c34be1b459d542e96f93ecf82eb46f
+Decompression test: no successful standard zlib/gzip test
+Signature: unknown
+
+[RECORD 22]
+Offset: 1349696
+Unpacked size: 547733
+Packed size: 547733
+Flag: 0
+Read bytes: 256
+First 64 bytes: 4c 14 04 00 29 23 0e 00 95 5b 08 00 14 00 00 00 00 00 01 02 3e ec 01 00 44 ec 01 00 a8 61 00 00 c8 00 91 ec 01 00 97 ec 01 00 a9 61 00 00 c8 00 e7 ec 01 00 ed ec 01 00 aa 61 00 00 c8 00 45 ed
+Entropy: 4.0688
+SHA256 sample: d5a77dfc43d93dba841d4c8dd1f6dafb057505db5f942b9debcd06e76b9e355f
+Decompression test: no successful standard zlib/gzip test
+Signature: unknown
+
+[RECORD 23]
+Offset: 1897440
+Unpacked size: 223964
+Packed size: 223964
+Flag: 0
+Read bytes: 256
+First 64 bytes: 4c 14 04 00 58 1b 0e 00 dc 6a 03 00 14 00 00 00 00 00 01 02 d0 7e 01 00 dc 7e 01 00 ff ff ff ff ff ff e9 7e 01 00 f5 7e 01 00 ff ff ff ff ff ff 44 7f 01 00 50 7f 01 00 ff ff ff ff ff ff 79 7f
+Entropy: 3.3897
+SHA256 sample: b14a6dd1f8564417119d9d33d7d1d33f24383136082baa55cafc968df050f810
+Decompression test: no successful standard zlib/gzip test
+Signature: unknown
+
+[RECORD 24]
+Offset: 2121408
+Unpacked size: 504
+Packed size: 504
+Flag: 0
+Read bytes: 256
+First 64 bytes: 4c 14 05 00 1e 00 0e 00 f8 01 00 00 18 00 00 00 00 00 02 02 02 ff ff ff a4 01 00 00 a5 01 00 00 00 00 00 00 00 00 a6 01 00 00 a7 01 00 00 00 00 00 00 00 00 a8 01 00 00 a9 01 00 00 00 00 00 00
+Entropy: 2.2027
+SHA256 sample: 95bd3ef67915a54eec7ff9b744b75c73fa039eef39ffd556a208e5eef385a83c
+Decompression test: no successful standard zlib/gzip test
+Signature: unknown
+
+[RECORD 25]
+Offset: 2121920
+Unpacked size: 1177960
+Packed size: 1177960
+Flag: 0
+Read bytes: 256
+First 64 bytes: 22 00 00 00 8c 00 00 00 bc 11 00 00 70 24 00 00 2c 57 00 00 ac 8b 00 00 1c 92 00 00 1c 9a 00 00 c4 e0 00 00 c4 4c 01 00 30 a1 01 00 c0 ae 01 00 14 b0 01 00 14 b1 01 00 30 b8 01 00 e8 c0 01 00
+Entropy: 4.3945
+SHA256 sample: d4a3152ef672c312914db509c7b7ae681e07d9997c38605d0af0193a93098d72
+Decompression test: no successful standard zlib/gzip test
+Signature: unknown
+
+[RECORD 26]
+Offset: 3299888
+Unpacked size: 12937
+Packed size: 12937
+Flag: 0
+Read bytes: 256
+First 64 bytes: 4c 14 03 00 84 03 08 00 89 32 00 00 14 00 00 00 02 02 00 ff 54 00 ba 00 20 1c 00 00 25 02 67 02 56 1c 00 00 51 03 93 03 68 1c 00 00 33 07 83 07 74 1c 00 00 58 09 b8 09 82 1c 00 00 c6 09 3b 0a
+Entropy: 3.1656
+SHA256 sample: 0144aa0c9ac5c56c777ea36f4081759c034d847fb0e66e2fa0907af3bce4d890
+Decompression test: no successful standard zlib/gzip test
+Signature: unknown
+
+[RECORD 30]
+Offset: 3312832
+Unpacked size: 4096
+Packed size: 4096
+Flag: 0
+Read bytes: 256
+First 64 bytes: e8 03 00 00 4c 04 00 00 b8 0b 00 00 e8 03 00 00 e8 03 00 00 e8 03 00 00 f4 01 00 00 70 17 00 00 60 ea 00 00 a0 86 01 00 f4 01 00 00 c8 00 00 00 e8 03 00 00 90 d0 03 00 30 75 00 00 a0 86 01 00
+Entropy: 4.0037
+SHA256 sample: 62afad5479deb7bf24163e57f09e701a8c67742498ef64ffeb2e1036638d6ae3
+Decompression test: no successful standard zlib/gzip test
+Signature: unknown
+
+[RECORD 31]
+Offset: 3316928
+Unpacked size: 4096
+Packed size: 4096
+Flag: 0
+Read bytes: 256
+First 64 bytes: e8 03 00 00 e8 03 00 00 e8 03 00 00 e8 03 00 00 e8 03 00 00 e8 03 00 00 e8 03 00 00 e8 03 00 00 e8 03 00 00 e8 03 00 00 80 ee 36 00 80 4f 12 00 e8 03 00 00 e8 03 00 00 e8 03 00 00 e8 03 00 00
+Entropy: 2.3671
+SHA256 sample: b7127f0a4d52ed3f4f5526b9ac43affef6ca1c97ea57a66a463a51ad25b733e7
+Decompression test: no successful standard zlib/gzip test
+Signature: unknown
+
+[RECORD 32]
+Offset: 3321024
+Unpacked size: 4096
+Packed size: 4096
+Flag: 0
+Read bytes: 256
+First 64 bytes: cc 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 e8 03 00 00 b8 0b 00 00 d0 07 00 00 70 17 00 00 30 75 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 50 c3 00 00 e8 03 00 00
+Entropy: 3.0101
+SHA256 sample: 2bf694c8187efeb87e53307dc1f9469e6f48a0780987bb88b24e412907d7586a
+Decompression test: no successful standard zlib/gzip test
+Signature: unknown
+
+[RECORD 33]
+Offset: 3325120
+Unpacked size: 4096
+Packed size: 4096
+Flag: 0
+Read bytes: 256
+First 64 bytes: 80 8d 5b 00 a0 25 26 00 80 96 98 00 80 96 98 00 80 96 98 00 c0 e1 e4 00 e0 70 72 00 80 96 98 00 80 96 98 00 c0 27 09 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+Entropy: 1.0294
+SHA256 sample: 6103b5659b063c4d9a391068a9b3de93c315aac401870953f551157e63bb2a75
+Decompression test: no successful standard zlib/gzip test
+Signature: unknown
+
+[RECORD 34]
+Offset: 3329216
+Unpacked size: 1300
+Packed size: 1300
+Flag: 0
+Read bytes: 256
+First 64 bytes: 4c 14 03 00 00 01 05 00 14 05 00 00 14 00 00 00 03 02 02 ff 01 04 00 08 00 01 0a 00 08 00 01 0e 00 08 00 01 10 00 08 00 01 17 00 08 00 01 18 00 08 00 01 1c 00 08 00 01 1d 00 08 00 01 22 00 08
+Entropy: 3.1972
+SHA256 sample: 48a7010431c8f82ef17040ba9b8a82faaa1b00c470403f7c11354f15446e25a9
+Decompression test: no successful standard zlib/gzip test
+Signature: unknown
+
+[RECORD 35]
+Offset: 3330528
+Unpacked size: 4632
+Packed size: 4632
+Flag: 0
+Read bytes: 256
+First 64 bytes: 4c 14 08 00 00 01 12 00 18 12 00 00 18 00 00 00 02 01 01 02 03 03 02 02 00 00 0c 6f 02 00 f4 60 05 00 2c 01 00 17 00 00 ff ff 00 00 a0 de 03 00 6c c4 06 00 2c 01 00 17 01 00 ff ff 00 00 d0 15
+Entropy: 4.0957
+SHA256 sample: aea9e1e8de3c7ecc353b1f814ccb343c62855f3244e2a4e26a19aed1ee9dc0ce
+Decompression test: no successful standard zlib/gzip test
+Signature: unknown
+
+[RECORD 36]
+Offset: 3335168
+Unpacked size: 4632
+Packed size: 4632
+Flag: 0
+Read bytes: 256
+First 64 bytes: 4c 14 08 00 00 01 12 00 18 12 00 00 18 00 00 00 02 01 01 02 03 03 02 02 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+Entropy: 0.7117
+SHA256 sample: 0f19ec69ee26abd867b8495b471339f8503f184c093c7b29f8a532bfb18cc808
+Decompression test: no successful standard zlib/gzip test
+Signature: unknown
+
+[RECORD 37]
+Offset: 3339808
+Unpacked size: 4632
+Packed size: 4632
+Flag: 0
+Read bytes: 256
+First 64 bytes: 4c 14 08 00 00 01 12 00 18 12 00 00 18 00 00 00 02 01 01 02 03 03 02 02 26 00 74 15 03 00 14 fa 05 00 00 00 00 15 00 00 ff ff 27 00 f4 34 04 00 2c 3b 07 00 00 00 00 15 01 00 ff ff 28 00 30 b5
+Entropy: 4.1735
+SHA256 sample: 455695f4c1987eb5726c673e689f1bac9d4be24114d55df66e9245b4f1a06e42
+Decompression test: no successful standard zlib/gzip test
+Signature: unknown
+
+[RECORD 38]
+Offset: 3344448
+Unpacked size: 510
+Packed size: 510
+Flag: 0
+Read bytes: 256
+First 64 bytes: 4c 14 04 00 46 00 07 00 fe 01 00 00 14 00 00 00 03 02 02 02 02 02 00 ad 0d dc 0c 00 0c 00 40 0c eb 0d 00 0d 00 67 0d 0c 0c 00 0e 00 74 0c 30 0c 00 0f 00 05 0d 8d 0c ff ff ff 00 00 00 00 ff ff
+Entropy: 4.0238
+SHA256 sample: 14944e3317e74ea6b9b052825bac5402006872d82205cde0df7bb4df1c0747d9
+Decompression test: no successful standard zlib/gzip test
+Signature: unknown
+
+[RECORD 39]
+Offset: 3344960
+Unpacked size: 860
+Packed size: 860
+Flag: 0
+Read bytes: 256
+First 64 bytes: 4c 14 04 00 8c 00 06 00 5c 03 00 00 14 00 00 00 03 03 02 02 07 00 00 00 00 00 07 01 00 00 00 00 07 02 00 00 00 00 07 03 00 00 00 00 07 04 00 00 00 00 07 05 00 00 00 00 07 06 00 00 00 00 07 07
+Entropy: 2.0738
+SHA256 sample: c02e099eef2ef7e487b57e47fa6ec687c91dac81b3322bd2286a0629b54ce3fe
+Decompression test: no successful standard zlib/gzip test
+Signature: unknown
+
+END OF REPORT
