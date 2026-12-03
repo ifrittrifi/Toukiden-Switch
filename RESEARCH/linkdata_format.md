@@ -71,6 +71,22 @@ Dekoder PVRTC (varian II) 2 bit/piksel dengan urutan blok Morton menghasilkan
 peta normal yang utuh. Varian PVRTC-I menghasilkan bintik di seluruh gambar.
 Masih ada sedikit bintik di tepi; dugaan: mode hard-transition belum diterapkan.
 
-## Model G1M
-`SCRIPTS/g1m_inventory.py` sudah ditulis, tetapi tata letaknya masih hipotesis
-dan baru diuji dengan data buatan. Belum dijalankan pada dump asli.
+## Model G1M (2026-12-03)
+2.544 file, semua strukturnya terbaca (`SCRIPTS/g1m_inventory.py`, 0 gagal).
+Versi `0037` (byte `6300`), platform `NGP`; chunk G1MF, G1MS, G1MM, G1MG, EXTR.
+Total 1.640.772 vertex, 4.047.058 index (16 bit), 3.465 vertex buffer.
+
+| Stride | Jumlah buffer |
+|---|---|
+| 68 | 3.125 |
+| 52 | 328 |
+| 36 | 9 |
+| 48 | 3 |
+
+Atribut (semantik/tipe): 0 posisi float3, 3 normal float3, 5 UV float2,
+1 bobot float4, 2 indeks tulang ubyte4, 6 tangen float4, 10 warna (9 buffer).
+Nama semantik mengikuti konvensi G1M yang umum, belum diuji satu per satu.
+
+Uji visual: satu model (armor bagian bawah) tampil utuh dengan
+`SCRIPTS/g1m_preview.py`, jadi posisi, submesh, dan index terbukti untuk sampel ini.
+Belum diuji: UV/tekstur, tulang, animasi, dan model lain.
