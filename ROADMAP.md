@@ -2,7 +2,7 @@
 
 **Target:** evaluasi dan pengembangan port native Toukiden 2 PS Vita ke Nintendo Switch.  
 **Status proyek saat ini:** audit executable dan format aset.  
-**Status build NRO:** belum dimulai.
+**Status build NRO:** penampil model uji berjalan di Switch (bukan port game).
 
 ## Legenda status
 
@@ -23,7 +23,7 @@
 | 6. Pemetaan perilaku gameplay | belum dikerjakan | Telusuri karakter, gerakan, pertarungan, AI, kamera, misi, dan progres. |
 | 7. Evaluasi penggunaan ulang kode | belum dikerjakan | Tentukan komponen yang dapat dipertahankan dan bagian yang membutuhkan adaptasi atau rekonstruksi. |
 | 8. Desain runtime target | belum dikerjakan | Rancang lapisan filesystem, input, audio, rendering, memori, dan layanan platform. |
-| 9. Proof of concept | belum dikerjakan | Bangun eksperimen minimal yang membuktikan satu subsistem berjalan di target. |
+| 9. Proof of concept | selesai | Bangun eksperimen minimal yang membuktikan satu subsistem berjalan di target. |
 | 10. Integrasi aset dan subsistem | belum dikerjakan | Integrasikan hasil yang telah tervalidasi secara bertahap. |
 | 11. Build NRO dan pengujian | belum dikerjakan | Siapkan build homebrew, log diagnostik, dan pengujian pada perangkat/lingkungan target. |
 | 12. Optimasi dan dokumentasi rilis | belum dikerjakan | Profil performa, perbaiki masalah, dan dokumentasikan batasan. |
@@ -48,3 +48,11 @@ Tahap 1 dapat ditandai **selesai** setelah tersedia:
 - Jangan mengasumsikan format executable atau engine sebelum memeriksa header dan struktur nyata.
 - Setiap perubahan status harus didukung laporan atau hasil uji yang dapat ditinjau.
 - Perbarui README dan roadmap setelah setiap tonggak penting.
+
+## Hasil uji di perangkat target (2026-12-03)
+
+`switch/` (build lewat GitHub Actions) dijalankan sebagai homebrew di Switch:
+tampil bentuk uji, lalu satu mesh dari dump sendiri (`sdmc:/toukiden/model.obj`)
+berhasil ditampilkan menurut laporan pemilik perangkat. Rendering memakai CPU,
+tanpa tekstur, tulang, atau animasi. Ini membuktikan jalur aset ke target,
+bukan kemampuan menjalankan kode game.
