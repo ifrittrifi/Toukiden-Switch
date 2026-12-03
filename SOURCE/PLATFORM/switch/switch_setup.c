@@ -42,7 +42,7 @@ static struct { const char *key; int value, group; const char *note; } config[] 
 #define CONFIG_COUNT (sizeof config / sizeof config[0])
 #define RESOLUSI_MIN 1.0f
 #define RESOLUSI_MAKS 5.0f
-static float resolution = 1.0f;   /* pengali resolusi render, kelipatan 0,25 (seperti Vita3K) */
+static float resolution = 1.5f;   /* pengali resolusi render, kelipatan 0,25 (seperti Vita3K) */
 
 int switch_config(const char *key) {
     for (unsigned i = 0; i < CONFIG_COUNT; i++)
