@@ -44,6 +44,14 @@ static struct { const char *key; int value, group; const char *note; } config[] 
 #define RESOLUSI_MAKS 5.0f
 static float resolution = 1.5f;   /* pengali resolusi render, kelipatan 0,25 (seperti Vita3K) */
 
+/* tombol Vita yang dikirim ZL dan ZR (konstanta psp2common/ctrl.h) */
+static const struct { const char *name; unsigned mask; } vita_button[] = {
+    { "l", 0x0100 }, { "r", 0x0200 }, { "triangle", 0x1000 }, { "circle", 0x2000 }, { "cross", 0x4000 }, { "square", 0x8000 } };
+#define BUTTON_COUNT (sizeof vita_button / sizeof vita_button[0])
+static unsigned trigger_button[2] = { 0, 1 };   /* indeks vita_button untuk ZL, ZR */
+static const char *const trigger_key[2] = { "zl", "zr" };
+unsigned switch_config_trigger(int right) { return vita_button[trigger_button[right != 0]].mask; }
+
 int switch_config(const char *key) {
     for (unsigned i = 0; i < CONFIG_COUNT; i++)
         if (!strcmp(config[i].key, key)) return config[i].value;
@@ -71,12 +79,14 @@ static void write_config(void) {
         for (unsigned i = 0; i < CONFIG_COUNT; i++)
             if (config[i].group == group) fprintf(f, "# %s\n%s=%s\n", config[i].note, config[i].key, config[i].value ? "true" : "false");
     }
+    fprintf(f, "\n# ===== CONTROLS =====\n# tombol Vita untuk ZL dan ZR: l, r, triangle, circle, cross, square\n");
+    for (int i = 0; i < 2; i++) fprintf(f, "%s=%s\n", trigger_key[i], vita_button[trigger_button[i]].name);
     fclose(f);
 }
 
 static void load_config(void) {
     unsigned char seen[CONFIG_COUNT] = { 0 };
-    int seen_resolution = 0, old_format = 0;
+    int seen_resolution = 0, old_format = 0, seen_trigger[2] = { 0, 0 };
     FILE *f = fopen(BASE "/config.ini", "r");
     if (f) {
         char line[128], key[64], text[16];
@@ -88,6 +98,15 @@ static void load_config(void) {
                 };
             for (unsigned i = 0; i < sizeof renamed / sizeof renamed[0]; i++)
                 if (!strcmp(key, renamed[i][0])) { strcpy(key, renamed[i][1]); break; }
+            if (!strcmp(key, "zl") || !strcmp(key, "zr")) {
+                const int side = key[1] == 'r';
+                unsigned i = 0;
+                while (i < BUTTON_COUNT && strcasecmp(text, vita_button[i].name)) i++;
+                seen_trigger[side] = 1;
+                if (i < BUTTON_COUNT) trigger_button[side] = i;
+                else fprintf(stderr, "[config] %s=%s tidak dikenali, memakai bawaan\n", key, text);
+                continue;
+            }
             if (!strcmp(key, "resolution")) {
                 for (char *p = text; *p; p++) if (*p == ',') *p = '.';
                 char *end = text;
@@ -110,11 +129,12 @@ static void load_config(void) {
         }
         fclose(f);
     }
-    int incomplete = !seen_resolution;
+    int incomplete = !seen_resolution || !seen_trigger[0] || !seen_trigger[1];
     for (unsigned i = 0; i < CONFIG_COUNT; i++) incomplete |= !seen[i];
     if (!f || incomplete || old_format) write_config();
     for (unsigned i = 0; i < CONFIG_COUNT; i++) fprintf(stderr, "[config] %s=%s\n", config[i].key, config[i].value ? "true" : "false");
     fprintf(stderr, "[config] resolution=%.2f\n", resolution);
+    for (int i = 0; i < 2; i++) fprintf(stderr, "[config] %s=%s\n", trigger_key[i], vita_button[trigger_button[i]].name);
 }
 
 /* Hanya memori (EMC) yang dinaikkan; CPU/GPU tetap. Sesi dibiarkan terbuka sampai proses selesai. */
