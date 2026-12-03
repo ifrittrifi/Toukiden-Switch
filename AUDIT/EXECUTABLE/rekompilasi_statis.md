@@ -44,18 +44,18 @@ Perintah: `armrecomp.py` per modul (libfiber memakai
 lalu `recomp_link.py OUT w_libc:..:fallback:nostart w_libfiber:.. w_libult:..
 w_libsystemgesture:.. work:..`, lalu `build_host.sh` (`CC=clang OPT=0`).
 
-Hasil boot: libfiber, libult, libsystemgesture start; GXM/renderer siap;
-`module_start` game berjalan sampai mencoba membuka `app0:./LINKDATA.BIN`.
-Berkas data belum dipasang, sehingga game keluar (`exit(0)`). Belum ada gambar.
+Hasil boot (host, dengan potongan data game yang dibaca saat boot):
+`LINKDATA.IDX` terbaca, loop utama berjalan, ketiga video pembuka dilewati
+(urutan event AvPlayer ditiru, video tidak diputar), lalu crash
+`call_indirect 0` pada objek NULL (`f_815AFEBE` <- `f_815B0660` <-
+`f_813C43B6`). Penyebab belum dipastikan; sebagian data masih kosong.
+Semua frame yang disimpan masih hitam.
 
-HLE yang ditambahkan: `sceKernelGetLwMutexInfo`, `TryLockLwMutex`,
-`PollEventFlag`, `WaitThreadEndCB`, `sceRtcGetTick`, display, serta NGS,
-audio-out, dan audiodec **bisu** (`hle_toukiden.c`). Instruksi `uqsub8`
-ditambahkan ke `armrecomp.py`. Variabel lingkungan `HLE_PROBE=1` hanya untuk
-diagnosa (import yang belum ada dianggap sukses). Masih dipanggil tanpa
-implementasi: `sceTouchGetPixelDensity2`.
+HLE yang ditambahkan: LwMutex, event flag, thread, RTC, direktori, ctrl,
+display, AvPlayer (tanpa video), serta NGS/audio/audiodec **bisu**.
+`uqsub8` ditambahkan ke `armrecomp.py`. `HLE_PROBE=1` hanya untuk diagnosa.
 
 ## Berikutnya
-1. Pasang data game (`SCRIPTS/ambil_data_boot.py`) dan lanjutkan boot.
-2. Tambah HLE yang diminta setelah data terbaca (AvPlayer, Fios2, dll.).
-3. Audio sebenarnya, lalu build AArch64 untuk Switch.
+1. Lengkapi data (`SCRIPTS/ambil_data_boot3.py`), cek apakah crash hilang.
+2. Selidiki layar hitam (`Framebuffer is not completed`, visibility test).
+3. Audio dan video sebenarnya, lalu build AArch64 untuk Switch.
