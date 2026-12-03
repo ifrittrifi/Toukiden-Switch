@@ -44,18 +44,21 @@ Perintah: `armrecomp.py` per modul (libfiber memakai
 lalu `recomp_link.py OUT w_libc:..:fallback:nostart w_libfiber:.. w_libult:..
 w_libsystemgesture:.. work:..`, lalu `build_host.sh` (`CC=clang OPT=0`).
 
-Hasil boot (host, dengan potongan data game yang dibaca saat boot):
-`LINKDATA.IDX` terbaca, loop utama berjalan, ketiga video pembuka dilewati
-(urutan event AvPlayer ditiru, video tidak diputar), lalu crash
-`call_indirect 0` pada objek NULL (`f_815AFEBE` <- `f_815B0660` <-
-`f_813C43B6`). Penyebab belum dipastikan; sebagian data masih kosong.
-Semua frame yang disimpan masih hitam.
+Hasil boot (host, dengan potongan data game):
+- Crash `call_indirect 0` sebelumnya hilang setelah data yang kosong dilengkapi.
+- Game melewati ketiga video pembuka (video tidak diputar) dan, dengan tombol
+  diagnosa `AUTO_PRESS=1`, maju memuat data berikutnya.
+- Dengan sinkronisasi surface aktif, perender macet di `glClientWaitSync`
+  setelah sekitar 120 frame (Mesa llvmpipe); `NO_SURFACE_SYNC=1` menghindarinya.
+- **Semua frame yang disimpan masih hitam.** Log berisi
+  `Trying to present a segment right of the cached color surface`; penyebab
+  belum dipastikan.
 
 HLE yang ditambahkan: LwMutex, event flag, thread, RTC, direktori, ctrl,
 display, AvPlayer (tanpa video), serta NGS/audio/audiodec **bisu**.
 `uqsub8` ditambahkan ke `armrecomp.py`. `HLE_PROBE=1` hanya untuk diagnosa.
 
 ## Berikutnya
-1. Lengkapi data (`SCRIPTS/ambil_data_boot3.py`), cek apakah crash hilang.
-2. Selidiki layar hitam (`Framebuffer is not completed`, visibility test).
+1. Perbaiki jalur tampil (layar hitam).
+2. Lengkapi data (`SCRIPTS/ambil_data_boot4.py`).
 3. Audio dan video sebenarnya, lalu build AArch64 untuk Switch.

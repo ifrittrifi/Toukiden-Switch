@@ -1,3 +1,15 @@
+diff --git a/SOURCE/PLATFORM/vita3k_compat/src/compat.cpp b/SOURCE/PLATFORM/vita3k_compat/src/compat.cpp
+index 9947058..0cffbc0 100644
+--- a/SOURCE/PLATFORM/vita3k_compat/src/compat.cpp
++++ b/SOURCE/PLATFORM/vita3k_compat/src/compat.cpp
+@@ -239,6 +239,7 @@ extern "C" int compat_gxm_init(void) {
+     frame->make_current();   // FBO offscreen dibuat setelah glad termuat
+     g_env->renderer->set_app("PCSE00787", "eboot.bin");   // folder cache/log shader
+     g_env->renderer->late_init(cfg, io.title_id, mem);
++    if (std::getenv("NO_SURFACE_SYNC")) g_env->renderer->disable_surface_sync = true; // diagnosa
+     frame->done_current();
+     renderer::start_render_thread(*g_env->renderer, display, gxm, mem, cfg);
+     compat_start_vblank(*g_env);
 diff --git a/TOOLS/recomp/armrecomp.py b/TOOLS/recomp/armrecomp.py
 index 038020b..76b2555 100644
 --- a/TOOLS/recomp/armrecomp.py
@@ -292,18 +304,30 @@ index 5d94ffe..d13f77d 100644
      for (int i = 0; i < MAX_FILES; i++) if (files[i].f && files[i].guest == g) { r = files[i].f; break; }
      pthread_mutex_unlock(&files_lock); return r;
 diff --git a/TOOLS/recomp/hle/hle_sys.c b/TOOLS/recomp/hle/hle_sys.c
-index 612c996..73ee361 100644
+index 612c996..706588c 100644
 --- a/TOOLS/recomp/hle/hle_sys.c
 +++ b/TOOLS/recomp/hle/hle_sys.c
-@@ -4,6 +4,7 @@
+@@ -4,6 +4,8 @@
  #include "recomp_funcs.h"
  #include "hle_util.h"
  #include <time.h>
++#include <stdlib.h>
 +#include <string.h>
  
  typedef struct { uint32_t buttons; uint8_t lx, ly, rx, ry; } HleInput;
  HleInput hle_input_state = { 0, 128, 128, 128, 128 };
-@@ -55,3 +56,6 @@ void hlen_sceMotionReset(CPU *c) { c->r[0] = 0; }
+@@ -28,7 +30,9 @@ void hlen_sceCtrlReadBufferPositive(CPU *c) {   /* (port, SceCtrlData*, count) 
+         uint32_t d = p + 0x20u * i;
+         memset(MEM + d, 0, 0x20);
+         ST32(d, (uint32_t)us); ST32(d + 4, (uint32_t)(us >> 32));
+-        ST32(d + 8, hle_input_state.buttons);
++        uint32_t btn = hle_input_state.buttons;
++        if (getenv("AUTO_PRESS") && us % 3000000u < 150000u) btn |= (us / 3000000u) & 1 ? 0x4000u : 0x0008u; /* diagnosa: CROSS/START bergantian */
++        ST32(d + 8, btn);
+         uint8_t digital = ctrl_mode == 0;   /* SCE_CTRL_MODE_DIGITAL: stick netral */
+         MEM[d + 12] = digital ? 128 : hle_input_state.lx; MEM[d + 13] = digital ? 128 : hle_input_state.ly;
+         MEM[d + 14] = digital ? 128 : hle_input_state.rx; MEM[d + 15] = digital ? 128 : hle_input_state.ry;
+@@ -55,3 +59,6 @@ void hlen_sceMotionReset(CPU *c) { c->r[0] = 0; }
  void hlen_sceMotionStartSampling(CPU *c) { c->r[0] = 0; }
  void hlen_sceMotionStopSampling(CPU *c) { c->r[0] = 0; }
  void hlen_sceMotionGetState(CPU *c) { memset(MEM + c->r[0], 0, 0xF8); c->r[0] = 0; }
