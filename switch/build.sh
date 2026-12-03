@@ -15,7 +15,10 @@ elf2nro build/viewer.elf build/toukiden-viewer.nro --nacp=build/viewer.nacp
 P="$DEVKITPRO/portlibs/switch"
 aarch64-none-elf-gcc -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE \
     -O2 -Wall -D__SWITCH__ -I"$P/include" -I"$DEVKITPRO/libnx/include" \
-    probe/main.c -o build/probe.elf \
+    -c probe/main.c -o build/probe.o
+# di-link dengan g++ karena Mesa membutuhkan libstdc++
+aarch64-none-elf-g++ -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE \
+    build/probe.o -o build/probe.elf \
     -specs="$DEVKITPRO/libnx/switch.specs" -L"$P/lib" -L"$DEVKITPRO/libnx/lib" \
     -lglad -lEGL -lglapi -ldrm_nouveau -lpthread -lnx -lm
 nacptool --create "Toukiden Probe" "ifrittrifi" "0.1" build/probe.nacp
