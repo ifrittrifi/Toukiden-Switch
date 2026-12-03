@@ -1,0 +1,101 @@
+# Salin sebagai .github/workflows/build-nro.yml di repo PRIVAT Anda (lihat switch/game/README.md).
+# Isi repo privat: folder dump/ berisi modul terdekripsi milik Anda. Hasil build adalah turunan kode game:
+# jangan dipindahkan ke tempat publik.
+name: toukiden-nro
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch/commit Toukiden-Switch
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  nro:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Wajib repo privat
+        if: ${{ !github.event.repository.private }}
+        run: |
+          echo "::error::Jalankan hanya di repo privat."
+          exit 1
+
+      - uses: actions/checkout@v4
+        with:
+          path: privat
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ifrittrifi/Toukiden-Switch
+          ref: ${{ inputs.ref }}
+          path: tk
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ifrittrifi/SenranEV-Vita
+          ref: 2076873bed6be2c56ee859524b214d31eb6ec51d
+          path: src
+
+      - uses: actions/checkout@v4
+        with:
+          repository: vitasdk/vita-headers
+          ref: c00157c2abd6dfa05c126e7f2f4efb29e8431ba6
+          path: vita-headers
+
+      # Repo MesaBO2-Switch privat: aktifkan Settings > Actions > General > Access
+      # "Accessible from repositories owned by ..." di repo itu.
+      - uses: ifrittrifi/MesaBO2-Switch@dd1c97dc3bdca3facbba2bc3ee4c09f8a057e550
+
+      - name: Siapkan dump
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/dump"
+          if ls privat/dump/*.zip >/dev/null 2>&1; then
+            for z in privat/dump/*.zip; do unzip -o -j -q "$z" '*.elf' -d "$RUNNER_TEMP/dump"; done
+          fi
+          if ls privat/dump/*.elf >/dev/null 2>&1; then cp privat/dump/*.elf "$RUNNER_TEMP/dump/"; fi
+          ls -l "$RUNNER_TEMP/dump"
+
+      - name: Terapkan penyesuaian Toukiden
+        run: git -C src apply "$GITHUB_WORKSPACE/tk/switch/game/toukiden-vulkan.patch"
+
+      - name: Pasang dependensi
+        run: sudo apt-get update && sudo apt-get install -y llvm
+
+      - name: Rekompilasi
+        run: sh src/TOOLS/ci/recompile.sh "$RUNNER_TEMP/dump" "$RUNNER_TEMP/work" "$PWD/vita-headers"
+
+      - name: Bangun NRO Vulkan (devkitA64)
+        run: |
+          mesabo2="$RUNNER_WORKSPACE/../_actions/ifrittrifi/MesaBO2-Switch/dd1c97dc3bdca3facbba2bc3ee4c09f8a057e550"
+          test -s "$mesabo2/src/elf_stubs.c"
+          docker run --rm -e MESA_SDK=/mesa-sdk -e MESABO2=/mesabo2 \
+            -v "$GITHUB_WORKSPACE/src:/src:ro" -v "$MESA_SDK:/mesa-sdk:ro" -v "$mesabo2:/mesabo2:ro" \
+            -v "$RUNNER_TEMP/work:/work" devkitpro/devkita64:latest \
+            sh /src/TOOLS/ci/switch_compile_check.sh /work/gen /work/switch-vk
+
+      - name: Salin hasil
+        if: always()
+        run: |
+          cp "$RUNNER_TEMP/work/switch-vk/report.txt" build-report.txt || true
+          cp "$RUNNER_TEMP/work/switch-vk/Toukiden2-Switch.nro" . 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Toukiden2-Switch
+          path: Toukiden2-Switch.nro
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-report
+          path: build-report.txt
+          if-no-files-found: ignore
+          retention-days: 7

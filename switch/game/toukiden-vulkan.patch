@@ -1,0 +1,1057 @@
+diff --git a/SOURCE/PLATFORM/switch/mesa/elf_stubs.c b/SOURCE/PLATFORM/switch/mesa/elf_stubs.c
+deleted file mode 100644
+index b4aab65..0000000
+--- a/SOURCE/PLATFORM/switch/mesa/elf_stubs.c
++++ /dev/null
+@@ -1,29 +0,0 @@
+-/*
+- * Minimal libelf stubs for the statically linked Mesa/NVK Switch SDK.
+- *
+- * Mesa's libvulkan.a may retain nv_cubin.c.o, which references libelf. That
+- * NVIDIA CUBIN parser is not used by the Tegra X1 Switch path; devkitPro does
+- * not ship libelf, so these symbols satisfy the static link only.
+- */
+-#include <stddef.h>
+-
+-unsigned int elf_version(unsigned int version) { (void)version; return 0; }
+-void *elf_memory(char *image, size_t size) { (void)image; (void)size; return NULL; }
+-int elf_end(void *elf) { (void)elf; return 0; }
+-int elf_kind(void *elf) { (void)elf; return 0; }
+-void *elf64_getehdr(void *elf) { (void)elf; return NULL; }
+-void *elf64_getshdr(void *section) { (void)section; return NULL; }
+-void *elf_getscn(void *elf, size_t index) { (void)elf; (void)index; return NULL; }
+-void *elf_nextscn(void *elf, void *section) { (void)elf; (void)section; return NULL; }
+-void *elf_getdata(void *section, void *data) { (void)section; (void)data; return NULL; }
+-int elf_getshdrstrndx(void *elf, size_t *index) {
+-    (void)elf;
+-    if (index) *index = 0;
+-    return -1;
+-}
+-char *elf_strptr(void *elf, size_t section, size_t offset) {
+-    (void)elf; (void)section; (void)offset;
+-    return NULL;
+-}
+-int elf_errno(void) { return 0; }
+-const char *elf_errmsg(int error) { (void)error; return "libelf not available on Switch"; }
+diff --git a/SOURCE/PLATFORM/switch/switch_cheat.c b/SOURCE/PLATFORM/switch/switch_cheat.c
+deleted file mode 100644
+index eb2ca5a..0000000
+--- a/SOURCE/PLATFORM/switch/switch_cheat.c
++++ /dev/null
+@@ -1,223 +0,0 @@
+-/* switch_cheat.c — dump bahan riset cheat (membuka konten di dalam game). Tombol L3 + minus.
+-   Hasil di cache/cheat/NN/ (nomor lama tidak ditimpa):
+-     memori.bin.gz  "SKMEM1\n", lalu rekaman { u32 alamat_guest, u32 panjang, byte[panjang] }; halaman 4 KB yang
+-                    seluruhnya nol dilewati. Isi: image semua modul (0x80000000..heap) dan blok heap yang terpakai.
+-     savedata/      salinan folder savedata pada saat yang sama
+-     info.txt       ringkasan
+-   Isinya turunan data game: hanya untuk penyimpanan privat. */
+-#include <switch.h>
+-#include <stdio.h>
+-#include <stdlib.h>
+-#include <string.h>
+-#include <dirent.h>
+-#include <sys/stat.h>
+-#include <zlib.h>
+-#include "recomp_rt.h"
+-#include "guest_heap.h"
+-
+-#define BASE "sdmc:/switch/Senran-Switch"
+-#define PAGE 4096u
+-
+-typedef struct { uint32_t address, length; } Region;
+-typedef struct { gzFile file; uint64_t bytes; int failed; } Output;
+-
+-static int page_is_zero(const uint8_t *p, uint32_t n) { return !p[0] && !memcmp(p, p + 1, n - 1); }
+-
+-static void put(Output *out, const void *data, uint32_t n) {
+-    if (!out->failed && gzwrite(out->file, data, n) != (int)n) out->failed = 1;
+-}
+-
+-/* satu rentang: gabungkan halaman bukan nol yang berurutan (maksimal 1 MB per rekaman) */
+-static void write_range(Output *out, uint32_t address, uint32_t length) {
+-    uint32_t at = 0;
+-    while (at < length && !out->failed) {
+-        uint32_t step = length - at < PAGE ? length - at : PAGE;
+-        if (page_is_zero(MEM + address + at, step)) { at += step; continue; }
+-        const uint32_t start = at;
+-        do {
+-            at += step;
+-            step = length - at < PAGE ? length - at : PAGE;
+-        } while (at < length && at - start < (1u << 20) && !page_is_zero(MEM + address + at, step));
+-        const uint32_t header[2] = { address + start, at - start };
+-        put(out, header, sizeof header);
+-        put(out, MEM + header[0], header[1]);
+-        out->bytes += header[1];
+-    }
+-}
+-
+-/* daftar blok terpakai diambil di bawah kunci heap; penulisan dilakukan sesudah kunci dilepas */
+-static Region *used_blocks(size_t *count) {
+-    Region *list = NULL; size_t n = 0, capacity = 0;
+-    pthread_mutex_lock(&g_heap.lock);
+-    for (uint32_t b = g_heap.base; b && b + 16 <= g_heap.end; ) {
+-        const uint32_t word = LD32(b), size = word & ~1u;
+-        if (size < 16 || size > g_heap.end - b) break;
+-        if ((word & 1) && size > 16) {
+-            if (n == capacity) {
+-                capacity = capacity ? capacity * 2 : 4096;
+-                Region *grown = realloc(list, capacity * sizeof *list);
+-                if (!grown) break;
+-                list = grown;
+-            }
+-            list[n].address = b + 16; list[n].length = size - 16; n++;
+-        }
+-        b += size;
+-    }
+-    pthread_mutex_unlock(&g_heap.lock);
+-    *count = n;
+-    return list;
+-}
+-
+-static unsigned copy_tree(const char *from, const char *to, int depth) {
+-    DIR *dir = opendir(from);
+-    if (!dir) return 0;
+-    mkdir(to, 0777);
+-    unsigned copied = 0;
+-    for (struct dirent *entry; (entry = readdir(dir)); ) {
+-        if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..")) continue;
+-        char source[768], target[768];
+-        snprintf(source, sizeof source, "%s/%s", from, entry->d_name);
+-        snprintf(target, sizeof target, "%s/%s", to, entry->d_name);
+-        struct stat info;
+-        if (stat(source, &info)) continue;
+-        if (S_ISDIR(info.st_mode)) {
+-            if (depth < 6) copied += copy_tree(source, target, depth + 1);
+-            continue;
+-        }
+-        FILE *in = fopen(source, "rb"), *out = in ? fopen(target, "wb") : NULL;
+-        if (out) {
+-            static char buffer[65536];
+-            size_t got; int ok = 1;
+-            while ((got = fread(buffer, 1, sizeof buffer, in)) > 0)
+-                if (fwrite(buffer, 1, got, out) != got) { ok = 0; break; }
+-            if (fclose(out)) ok = 0;
+-            copied += ok;
+-        }
+-        if (in) fclose(in);
+-    }
+-    closedir(dir);
+-    return copied;
+-}
+-
+-static int copy_file(const char *source, const char *target) {
+-    FILE *in = fopen(source, "rb"), *out = in ? fopen(target, "wb") : NULL;
+-    int ok = out != NULL;
+-    if (out) {
+-        static char buffer[65536];
+-        size_t got;
+-        while ((got = fread(buffer, 1, sizeof buffer, in)) > 0)
+-            if (fwrite(buffer, 1, got, out) != got) { ok = 0; break; }
+-        if (ferror(in)) ok = 0;
+-        if (fclose(out)) ok = 0;
+-        if (!ok) remove(target);
+-    }
+-    if (in) fclose(in);
+-    return ok;
+-}
+-
+-/* Cheat save (config.ini), dijalankan sebelum game membaca save.
+-   Tata letak: versi di 0x00 (0x00010006 = save baru dari port ini; 0x00010015 = dua save contoh), waktu main
+-   (float, hitungan 1/60 detik) di 0x04, Zeni (u32) di 0x08; cocok dengan teks info slot pada ketiganya.
+-   0x5E6AC..0x5EA40: dugaan penanda konten terbuka (bit). Pada save baru semua bit yang menyala juga menyala di
+-   save contoh. Arti tiap bit belum diketahui. Tidak ditemukan checksum; semua ini belum diuji di perangkat.
+-   Sebelum diubah, save disalin sekali ke <nama>.sebelum_cheat. */
+-#define SAVE_SIZE 524288
+-#define ZENI_MAX 9999999u
+-#define FLAGS_BEGIN 0x5E6AC
+-#define FLAGS_SIZE (0x5EA40 - FLAGS_BEGIN)
+-
+-static int known_version(uint32_t v) { return v == 0x00010006u || v == 0x00010015u; }
+-
+-/* baca kepala save dan blok penanda; 0 bila ukuran atau versinya tidak dikenali */
+-static int read_save(const char *path, uint32_t head[3], uint8_t *flags) {
+-    FILE *f = fopen(path, "rb");
+-    if (!f) return 0;
+-    const int ok = !fseek(f, 0, SEEK_END) && ftell(f) == SAVE_SIZE && !fseek(f, 0, SEEK_SET) && fread(head, 4, 3, f) == 3
+-        && known_version(head[0]) && !fseek(f, FLAGS_BEGIN, SEEK_SET) && fread(flags, 1, FLAGS_SIZE, f) == FLAGS_SIZE;
+-    fclose(f);
+-    return ok;
+-}
+-
+-/* zeni: isi Zeni. buka: gabungkan (OR) bit penanda dari save acuan milik pengguna, cheat/acuan.dat; data acuan
+-   tidak disimpan di dalam aplikasi. Save yang punya bit di luar acuan tidak diubah (tanda susunannya berbeda). */
+-void switch_cheat_save(int zeni, int buka) {
+-    static uint8_t reference[FLAGS_SIZE], flags[FLAGS_SIZE];
+-    uint32_t head[3];
+-    if (buka && !read_save(BASE "/cheat/acuan.dat", head, reference)) {
+-        fprintf(stderr, "[cheat] unlock_everything: cheat/acuan.dat tidak ada atau bentuknya tidak dikenali\n");
+-        buka = 0;
+-    }
+-    for (unsigned slot = 0; slot < 10 && (zeni || buka); slot++) {   /* nomor 10 = system save */
+-        char path[160], backup[192];
+-        snprintf(path, sizeof path, BASE "/savedata/savedata%03u.dat", slot);
+-        struct stat info;
+-        if (stat(path, &info)) continue;
+-        if (!read_save(path, head, flags)) {
+-            fprintf(stderr, "[cheat] slot %u dilewati (bentuk save tidak dikenali)\n", slot);
+-            continue;
+-        }
+-        const int set_zeni = zeni && head[2] < ZENI_MAX;
+-        unsigned added = 0, outside = 0;
+-        if (buka) {
+-            for (unsigned i = 0; i < FLAGS_SIZE; i++) outside += __builtin_popcount(flags[i] & ~reference[i] & 255);
+-            if (outside) fprintf(stderr, "[cheat] unlock_everything: slot %u tidak diubah, %u bit tidak ada di acuan\n", slot, outside);
+-            else for (unsigned i = 0; i < FLAGS_SIZE; i++) {
+-                added += __builtin_popcount(reference[i] & ~flags[i] & 255);
+-                flags[i] |= reference[i];
+-            }
+-        }
+-        if (!set_zeni && !added) continue;
+-        snprintf(backup, sizeof backup, "%s.sebelum_cheat", path);
+-        if (stat(backup, &info) && !copy_file(path, backup)) {
+-            fprintf(stderr, "[cheat] slot %u tidak diubah, cadangan gagal dibuat\n", slot);
+-            continue;
+-        }
+-        FILE *f = fopen(path, "r+b");
+-        const uint32_t maximum = ZENI_MAX;
+-        int ok = f != NULL;
+-        if (ok && set_zeni) ok = !fseek(f, 8, SEEK_SET) && fwrite(&maximum, 4, 1, f) == 1;
+-        if (ok && added) ok = !fseek(f, FLAGS_BEGIN, SEEK_SET) && fwrite(flags, 1, FLAGS_SIZE, f) == FLAGS_SIZE;
+-        if (f && fclose(f)) ok = 0;
+-        fprintf(stderr, "[cheat] slot %u: Zeni %s, %u bit ditambahkan, %s\n", slot,
+-            set_zeni ? "diisi" : "tetap", added, ok ? "berhasil" : "GAGAL (pulihkan dari cadangan)");
+-    }
+-}
+-
+-/* dipanggil dari thread renderer: layar berhenti sampai selesai */
+-void switch_cheat_dump(unsigned frame_no) {
+-    mkdir(BASE "/cache/cheat", 0777);
+-    char folder[128], path[192];
+-    int number = 1;
+-    for (; number <= 99; number++) {
+-        snprintf(folder, sizeof folder, BASE "/cache/cheat/%02d", number);
+-        if (!mkdir(folder, 0777)) break;
+-    }
+-    if (number > 99) { fprintf(stderr, "[cheat] cache/cheat penuh (99), hapus dump lama\n"); return; }
+-    fprintf(stderr, "[cheat] dump %02d dimulai pada frame %u, tunggu sampai selesai\n", number, frame_no);
+-    const u64 began = armGetSystemTick();
+-
+-    snprintf(path, sizeof path, "%s/savedata", folder);
+-    const unsigned saves = copy_tree(BASE "/savedata", path, 0);
+-
+-    snprintf(path, sizeof path, "%s/memori.bin.gz", folder);
+-    Output out = { gzopen(path, "wb1"), 0, 0 };
+-    size_t blocks = 0;
+-    if (out.file) {
+-        put(&out, "SKMEM1\n", 7);
+-        write_range(&out, GUEST_WINDOW_BASE, GUEST_HEAP_BASE - GUEST_WINDOW_BASE);
+-        Region *list = used_blocks(&blocks);
+-        for (size_t i = 0; i < blocks; i++) write_range(&out, list[i].address, list[i].length);
+-        free(list);
+-        if (gzclose(out.file) != Z_OK) out.failed = 1;
+-    } else out.failed = 1;
+-
+-    const unsigned seconds = (unsigned)(armTicksToNs(armGetSystemTick() - began) / 1000000000ull);
+-    char summary[256];
+-    snprintf(summary, sizeof summary, "dump %02d, frame %u: %s, memori %llu MB sebelum kompresi, %zu blok heap, %u file savedata, %u detik\n",
+-        number, frame_no, out.failed ? "GAGAL (cek ruang kartu SD)" : "selesai",
+-        (unsigned long long)(out.bytes >> 20), blocks, saves, seconds);
+-    fprintf(stderr, "[cheat] %s", summary);
+-    snprintf(path, sizeof path, "%s/info.txt", folder);
+-    FILE *info = fopen(path, "w");
+-    if (info) { fputs(summary, info); fclose(info); }
+-}
+diff --git a/SOURCE/PLATFORM/switch/switch_setup.c b/SOURCE/PLATFORM/switch/switch_setup.c
+index 9b590cb..e55239b 100644
+--- a/SOURCE/PLATFORM/switch/switch_setup.c
++++ b/SOURCE/PLATFORM/switch/switch_setup.c
+@@ -8,7 +8,7 @@
+ #include <unistd.h>
+ #include <sys/stat.h>
+ 
+-#define BASE "sdmc:/switch/Senran-Switch"
++#define BASE "sdmc:/switch/Toukiden2-Switch"
+ 
+ static ClkrstSession ram_session;
+ static int ram_session_open = 0;
+@@ -25,8 +25,8 @@ static void close_all(void) {
+    kegunaan. 1/0 dan on/off dari berkas lama tetap dibaca. Berkas ditulis ulang bila belum ada, ada kunci yang
+    kurang, atau masih memakai format atau susunan lama; nilai yang sudah diatur dipertahankan.
+    Baris di berkas harus tetap lebih pendek dari penampung baris load_config (128). */
+-enum { DISPLAY, PERFORMANCE, CHEAT, DIAGNOSTICS, GROUP_COUNT };
+-static const char *const group_title[GROUP_COUNT] = { "DISPLAY", "PERFORMANCE", "CHEAT", "DIAGNOSTICS (biarkan false saat bermain biasa)" };
++enum { DISPLAY, PERFORMANCE, DIAGNOSTICS, GROUP_COUNT };
++static const char *const group_title[GROUP_COUNT] = { "DISPLAY", "PERFORMANCE", "DIAGNOSTICS (biarkan false saat bermain biasa)" };
+ /* urutan tabel = urutan di berkas; entri satu kelompok harus berurutan */
+ static struct { const char *key; int value, group; const char *note; } config[] = {
+     { "screen_prediction", 1, DISPLAY, "false = percobaan untuk cutscene berkedip" },
+@@ -36,8 +36,6 @@ static struct { const char *key; int value, group; const char *note; } config[]
+     { "parallel", 1, PERFORMANCE, "game boleh mendahului renderer satu scene (tumpang tindih CPU dan GPU); matikan bila tampilan salah" },
+     { "async_pipeline", 1, PERFORMANCE, "Vulkan: kompilasi pipeline di latar (tanpa tersendat; objek baru bisa telat tampil beberapa frame)" },
+     { "perf_report", 1, PERFORMANCE, "Vulkan: log [perf] tiap 600 frame (fps, draw, tunggu fence) + catat lonjakan > 70 ms" },
+-    { "max_zeni", 0, CHEAT, "Zeni 9.999.999 pada semua save" },
+-    { "unlock_everything", 0, CHEAT, "buka karakter, story, kostum; perlu cheat/acuan.dat" },
+     { "log_io", 0, DIAGNOSTICS, "catat pembukaan file (memperlambat loading)" },
+     { "log_net", 0, DIAGNOSTICS, "catat panggilan jaringan" },
+ };
+@@ -66,7 +64,6 @@ static void write_config(void) {
+     fprintf(f, "# true = hidup, false = mati. Perubahan berlaku saat game dibuka lagi.\n");
+     for (int group = 0; group < GROUP_COUNT; group++) {
+         fprintf(f, "\n# ===== %s =====\n", group_title[group]);
+-        if (group == CHEAT) fprintf(f, "# Cheat MENULIS ke save. Cadangkan folder savedata dulu.\n");
+         if (group == DISPLAY) {
+             fprintf(f, "# resolusi render 1.0 sampai 5.0 (kelipatan 0.25); 1.0 = 960x544, makin besar makin berat\n");
+             fprintf(f, "resolution=%.2f\n", resolution);
+@@ -335,14 +332,14 @@ void switch_setup(void) {
+     dup2(fileno(stderr), fileno(stdout)); setvbuf(stdout, NULL, _IONBF, 0);
+     romfsInit();
+     atexit(close_all);
+-    setenv("SENRAN_GAME_ROOT", BASE "/PCSE00787", 1);   /* app0: — aset game + modul .elf */
++    setenv("SENRAN_GAME_ROOT", BASE "/PCSE00940", 1);   /* app0: — aset game + modul .elf */
+     setenv("SENRAN_CACHE", BASE "/cache", 1);
+     setenv("SENRAN_DATA_ROOT", BASE "/cache/data", 1);   /* device lain (ux0: dst.) */
+     setenv("SENRAN_SAVEDATA", BASE "/savedata", 1);
+-    {   /* terima juga salinan utuh addcont/PCSE00787/<ID>/ */
++    {   /* terima juga salinan utuh addcont/PCSE00940/<ID>/ */
+         struct stat nested;
+-        const int has_title = stat(BASE "/addcont/PCSE00787", &nested) == 0 && S_ISDIR(nested.st_mode);
+-        setenv("SENRAN_ADDCONT", has_title ? BASE "/addcont/PCSE00787" : BASE "/addcont", 1);
++        const int has_title = stat(BASE "/addcont/PCSE00940", &nested) == 0 && S_ISDIR(nested.st_mode);
++        setenv("SENRAN_ADDCONT", has_title ? BASE "/addcont/PCSE00940" : BASE "/addcont", 1);
+     }
+     setenv("SENRAN_ASSETS", "romfs:/", 1);
+     track_thread("utama");
+@@ -355,11 +352,6 @@ void switch_setup(void) {
+ #endif
+     ram_boost();      /* selalu aktif, tanpa opsi config */
+     gpu_step_up();
+-    {
+-        void switch_cheat_save(int zeni, int buka);   /* switch_cheat.c */
+-        const int zeni = switch_config("max_zeni"), buka = switch_config("unlock_everything");
+-        if (zeni || buka) switch_cheat_save(zeni, buka);
+-    }
+     u64 total = 0, used = 0;
+     svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0);
+     svcGetInfo(&used, InfoType_UsedMemorySize, CUR_PROCESS_HANDLE, 0);
+diff --git a/SOURCE/PLATFORM/vita3k_compat/src/compat.cpp b/SOURCE/PLATFORM/vita3k_compat/src/compat.cpp
+index 67d3af9..873106c 100644
+--- a/SOURCE/PLATFORM/vita3k_compat/src/compat.cpp
++++ b/SOURCE/PLATFORM/vita3k_compat/src/compat.cpp
+@@ -35,8 +35,8 @@ bool add_protect(MemState &, Address, const uint32_t, const MemPerm, const Prote
+ // Port: tanpa pemetaan eksternal (memory mapping Vulkan dinonaktifkan) dan nama aplikasi untuk VkApplicationInfo
+ void add_external_mapping(MemState &, Address, uint32_t, uint8_t *) {}
+ void remove_external_mapping(MemState &, uint8_t *, uint32_t) {}
+-extern const char org_name[] = "Senran";
+-extern const char app_name[] = "Senran-Switch";
++extern const char org_name[] = "Toukiden";
++extern const char app_name[] = "Toukiden2-Switch";
+ 
+ // ------------------------------------------------------------------ kernel minimal
+ SceUID compat::current_thread_id() { return static_cast<SceUID>(hle_current_thread_uid()); }
+@@ -282,7 +282,7 @@ extern "C" int compat_gxm_init(void) {
+     g_env->renderer->fullscreen_hd_res_pixel_perfect = false;
+     g_env->renderer->should_display = false;
+     frame->make_current();   // siapkan frame host
+-    g_env->renderer->set_app("PCSE00787", "eboot.bin");   // folder cache/log shader
++    g_env->renderer->set_app("PCSE00940", "eboot.bin");   // folder cache/log shader
+     g_env->renderer->late_init(cfg, io.title_id, mem);
+     g_env->renderer->set_screen_filter(cfg.current_config.screen_filter);
+     g_env->renderer->set_anisotropic_filtering(cfg.current_config.anisotropic_filtering);
+diff --git a/TOOLS/ci/private-vk-build.yml b/TOOLS/ci/private-vk-build.yml
+deleted file mode 100644
+index 80495a8..0000000
+--- a/TOOLS/ci/private-vk-build.yml
++++ /dev/null
+@@ -1,92 +0,0 @@
+-# Simpan sebagai .github/workflows/vk-build.yml di repo PRIVAT trash (berdampingan dengan build.yml).
+-# Membangun Senran-Switch.nro (jalur Vulkan; nama dan judul sama dengan NRO OpenGL): jalur Vulkan (SDK Mesa Horizon/NVK dari rilis BO2, dipin dengan SHA-256) yang terpisah dari NRO OpenGL.
+-name: vk-build
+-
+-on:
+-  workflow_dispatch:
+-    inputs:
+-      ref:
+-        description: Branch/tag/commit SenranEV-Vita
+-        default: video-videodec-avplayer
+-
+-permissions:
+-  contents: read
+-
+-jobs:
+-  switch-vulkan:
+-    runs-on: ubuntu-24.04
+-    timeout-minutes: 90
+-    steps:
+-      - name: Wajib repo privat
+-        if: ${{ !github.event.repository.private }}
+-        run: |
+-          echo "::error::Jalankan hanya di repo privat."
+-          exit 1
+-
+-      - uses: actions/checkout@v4
+-        with:
+-          repository: udinudinudinudin14-droid/trash
+-          token: ${{ secrets.DUMP_TOKEN || github.token }}
+-          path: dump
+-
+-      - uses: actions/checkout@v4
+-        with:
+-          repository: ifrittrifi/SenranEV-Vita
+-          ref: ${{ inputs.ref }}
+-          path: src
+-
+-      - uses: actions/checkout@v4
+-        with:
+-          repository: vitasdk/vita-headers
+-          ref: c00157c2abd6dfa05c126e7f2f4efb29e8431ba6
+-          path: vita-headers
+-
+-      - name: SDK Mesa Horizon (rilis BO2 1.1.0, dipin)
+-        run: |
+-          set -euo pipefail
+-          url="https://github.com/AlvaroEPena/bo2-360-nx/releases/download/Release-1.1.0/bo2-360-nx-release-1.1.0-switch%2Bwindows-build-kit.zip"
+-          archive="$RUNNER_TEMP/bo2-kit.zip"
+-          curl --fail --location --retry 3 "$url" --output "$archive"
+-          echo "5c973a38b0921650ebfddf47fd9064f46f5aefa60d019a84371cfb0af328a26f  $archive" | sha256sum --check
+-          mkdir -p "$RUNNER_TEMP/bo2-kit"
+-          unzip -q "$archive" -d "$RUNNER_TEMP/bo2-kit"
+-          manifest="$(find "$RUNNER_TEMP/bo2-kit" -type f -path '*/runtime/manifest.json' -print -quit)"
+-          sdk="$(dirname "$manifest")/switch/portlibs"
+-          test -s "$sdk/lib/libvulkan.a"
+-          test -s "$sdk/lib/libzstd.a"
+-          echo "MESA_SDK=$sdk" >> "$GITHUB_ENV"
+-
+-      - name: Pasang dependensi
+-        run: sudo apt-get update && sudo apt-get install -y llvm
+-
+-      - name: Rekompilasi
+-        run: sh src/TOOLS/ci/recompile.sh "$PWD/dump" "$RUNNER_TEMP/work" "$PWD/vita-headers"
+-
+-      - name: Bangun NRO Vulkan (devkitA64)
+-        run: |
+-          docker run --rm -e MESA_SDK=/mesa-sdk \
+-            -v "$GITHUB_WORKSPACE/src:/src:ro" -v "$MESA_SDK:/mesa-sdk:ro" \
+-            -v "$RUNNER_TEMP/work:/work" devkitpro/devkita64:latest \
+-            sh /src/TOOLS/ci/switch_compile_check.sh /work/gen /work/switch-vk
+-
+-      - name: Salin hasil
+-        if: always()
+-        run: |
+-          cp "$RUNNER_TEMP/work/switch-vk/report.txt" vk-report.txt || true
+-          cp "$RUNNER_TEMP/work/switch-vk/Senran-Switch.nro" . 2>/dev/null || true
+-
+-      - uses: actions/upload-artifact@v4
+-        if: always()
+-        with:
+-          name: Senran-Switch
+-          path: Senran-Switch.nro
+-          if-no-files-found: ignore
+-          retention-days: 7
+-
+-      - uses: actions/upload-artifact@v4
+-        if: always()
+-        with:
+-          name: vk-report
+-          path: vk-report.txt
+-          if-no-files-found: ignore
+-          retention-days: 7
+diff --git a/TOOLS/ci/recompile.sh b/TOOLS/ci/recompile.sh
+index 2d83554..1d43595 100755
+--- a/TOOLS/ci/recompile.sh
++++ b/TOOLS/ci/recompile.sh
+@@ -1,34 +1,33 @@
+ #!/bin/sh
+-# recompile.sh — dump modul terdekripsi → kode C siap build.
++# recompile.sh — modul Toukiden 2 (PCSE00940) terdekripsi → kode C siap build.
+ # Pakai: TOOLS/ci/recompile.sh <folder_dump> <folder_kerja> <folder_vita-headers>
++#   <folder_dump>: eboot.elf (atau *eboot.elf), libc.elf, libfiber.elf, libult.elf, libsystemgesture.elf
+ #   Hasil di <folder_kerja>/gen adalah turunan kode game: jangan di-commit atau diunggah ke tempat publik.
+ set -eu
+ R=$(cd "$(dirname "$0")/../.." && pwd); DUMP=$1; W=$2; VH=$3
+-mkdir -p "$W/gen"
+-# GLSL hasil dump perangkat (opsional, folder shaders/ di repo dump) untuk uji kompilasi uam (port deko3d)
+-[ -d "$DUMP/shaders" ] && cp -r "$DUMP/shaders" "$W/shaders"
+-# libSceJson: dimuat game saat masuk menu online (Shinobi Dojo); ditautkan bila ada di dump
+-JSON=""
+-if [ -f "$DUMP/libSceJson.elf" ]; then JSON=libSceJson; else echo "peringatan: $DUMP/libSceJson.elf tidak ada; fungsi SceLibJson tidak tersedia (menu online akan berhenti)"; fi
+-# librudp + adhoc_matching: modul firmware untuk lobi Local Wireless; dipakai hanya bila keduanya ada di dump
+-ADHOC=""
+-if [ -f "$DUMP/librudp.elf" ] && [ -f "$DUMP/adhoc_matching.elf" ]; then ADHOC="librudp adhoc_matching"; else echo "peringatan: $DUMP/librudp.elf atau adhoc_matching.elf tidak ada; dipakai stub bawaan"; fi
+-for m in libc libfiber libult $JSON $ADHOC eboot; do
++mkdir -p "$W/gen" "$W/in"
++for m in libc libfiber libult libsystemgesture; do
+     [ -f "$DUMP/$m.elf" ] || { echo "tidak ada: $DUMP/$m.elf"; exit 1; }
++    cp "$DUMP/$m.elf" "$W/in/$m.elf"
++done
++# nama berkas eboot disamakan: runtime memuat app0:eboot.elf
++E=$DUMP/eboot.elf
++[ -f "$E" ] || E=$(ls "$DUMP"/*eboot.elf 2>/dev/null | head -n 1)
++[ -n "$E" ] && [ -f "$E" ] || { echo "tidak ada: $DUMP/eboot.elf"; exit 1; }
++cp "$E" "$W/in/eboot.elf"
++for m in libc libfiber libult libsystemgesture eboot; do
+     echo "== $m"
+-    python3 "$R/TOOLS/vita_elf_prep.py" "$DUMP/$m.elf" "$W/w_$m" --nid-db "$VH/db"
++    python3 "$R/TOOLS/vita_elf_prep.py" "$W/in/$m.elf" "$W/w_$m" --nid-db "$VH/db"
+     stop=""
+     # kode eboot berakhir di stub import pertama; alamatnya berbeda tiap versi game
+     [ "$m" = eboot ] && stop="--stop-address=0x$(sort "$W/w_$m/imports.tsv" | head -n 1 | cut -f 1)"
+     llvm-objdump -d --triple=thumbv7a-none-eabi --mcpu=cortex-a9 --mattr=+neon,+vfp3,+fp16 $stop "$W/w_$m/linked.elf" > "$W/w_$m/raw.s"
+     if [ "$m" = libfiber ]; then
+-        python3 "$R/TOOLS/recomp/armrecomp.py" "$W/w_$m" "$W/o_$m" --override 80445000,80445064,80445098,804450B0,804450E4 --setjmp 80445098
+-    elif [ "$m" = libc ]; then
+-        python3 "$R/TOOLS/recomp/armrecomp.py" "$W/w_$m" "$W/o_$m" --override 8032A9C4,8032A9D4,8032A9E4,8032A9F4,8032AA04
++        python3 "$R/TOOLS/recomp/armrecomp.py" "$W/w_$m" "$W/o_$m" --override 80508000,80508064,80508098,805080B0,805080E4 --setjmp 80508098
+     else
+         python3 "$R/TOOLS/recomp/armrecomp.py" "$W/w_$m" "$W/o_$m"
+     fi
+ done
+ # urutan = urutan module_start
+-python3 "$R/TOOLS/recomp/recomp_link.py" "$W/link" "$W/w_libc:$W/o_libc:fallback:nostart" "$W/w_libfiber:$W/o_libfiber" "$W/w_libult:$W/o_libult" ${JSON:+"$W/w_libSceJson:$W/o_libSceJson"} ${ADHOC:+"$W/w_librudp:$W/o_librudp" "$W/w_adhoc_matching:$W/o_adhoc_matching"} "$W/w_eboot:$W/o_eboot"
++python3 "$R/TOOLS/recomp/recomp_link.py" "$W/link" "$W/w_libc:$W/o_libc:fallback:nostart" "$W/w_libfiber:$W/o_libfiber" "$W/w_libult:$W/o_libult" "$W/w_libsystemgesture:$W/o_libsystemgesture" "$W/w_eboot:$W/o_eboot"
+ cp "$W"/o_*/recomp_*_[0-9]*.c "$W"/link/* "$W/gen/"
+diff --git a/TOOLS/ci/switch_compile_check.sh b/TOOLS/ci/switch_compile_check.sh
+index 62b815b..fe568a8 100755
+--- a/TOOLS/ci/switch_compile_check.sh
++++ b/TOOLS/ci/switch_compile_check.sh
+@@ -1,6 +1,7 @@
+ #!/bin/sh
+-# switch_compile_check.sh — membangun Senran-Switch.nro (renderer Vulkan/NVK, SDK Mesa Horizon BO2) dengan devkitA64.
+-# Dijalankan di dalam container devkitpro/devkita64; wajib: MESA_SDK (folder portlibs SDK BO2).
++# switch_compile_check.sh — membangun Toukiden2-Switch.nro (renderer Vulkan/NVK, SDK Mesa Horizon BO2) dengan devkitA64.
++# Dijalankan di dalam container devkitpro/devkita64; wajib: MESA_SDK (folder portlibs SDK BO2)
++# dan MESABO2 (folder repo MesaBO2-Switch: stub libelf dan rantai tautan driver).
+ # Pakai: TOOLS/ci/switch_compile_check.sh <folder_gen> <folder_keluaran>
+ set -u
+ R=$(cd "$(dirname "$0")/../.." && pwd); OUT=$1; B=$2
+@@ -9,6 +10,7 @@ mkdir -p "$B/obj" "$B/err"
+ T=$R/THIRD_PARTY; V=$T/vita3k; C=$R/SOURCE/PLATFORM
+ KHR=$PORT/include; FFMPEG_INC=$PORT/include
+ : "${MESA_SDK:?MESA_SDK harus menunjuk folder portlibs SDK Mesa Horizon (BO2)}"
++: "${MESABO2:?MESABO2 harus menunjuk folder repo MesaBO2-Switch}"
+ INC="-I$C/vita3k_compat/include -I$R/TOOLS/recomp -I$R/TOOLS/recomp/hle -I$OUT -I$T/shim -I$V/shader/include -I$V/gxm/include -I$V/features/include -I$V/util/include -I$V/renderer/include -I$V/display/include -I$V/threads/include -I$V/mem/include -I$V/config/include -I$V/input/include -I$V/kernel/include -I$V/cpu/include -I$V -I$T/glslang -I$T/spirv-cross -I$T/fmt/include -I$T/xxHash -I$T/stb -I$T/GPUOpen -I$T/vulkan-headers -I$T/vma -I$T/concurrentqueue -I$V/vkutil/include -I$T/ddspp -I$V/ngs/include -I$V/codec/include -I$T/libatrac9 -I$FFMPEG_INC -DFMT_HEADER_ONLY -DXXH_INLINE_ALL -DSENRAN_PORT"
+ CXXSRC="$V/renderer/src/*.cpp $V/renderer/src/texture/*.cpp $V/util/src/*.cpp $V/modules/SceGxm/SceGxm.cpp $V/gxm/src/*.cpp $V/shader/src/*.cpp $V/shader/src/translator/*.cpp $V/ngs/src/*.cpp $V/ngs/src/modules/*.cpp $V/codec/src/*.cpp $V/modules/SceNgsUser/SceNgs.cpp $V/modules/SceVideodec/SceVideodecUser.cpp $V/modules/SceAvPlayer/SceAvPlayer.cpp $T/glslang/SPIRV/SpvBuilder.cpp $T/glslang/SPIRV/disassemble.cpp $T/glslang/SPIRV/doc.cpp $T/glslang/SPIRV/InReadableOrder.cpp $T/glslang/SPIRV/Logger.cpp $T/glslang/SPIRV/SpvPostProcess.cpp $T/spirv-cross/*.cpp $C/vita3k_compat/src/*.cpp $C/host/*.cpp"
+ CSRC="$T/libatrac9/*.c $OUT/*.c $R/TOOLS/recomp/rt_host.c $R/TOOLS/recomp/hle/*.c $R/TOOLS/recomp/main_boot.c"
+@@ -22,7 +24,7 @@ CXXSRC=$(printf '%s' "$CXXSRC" | sed "s|$C/host/\*.cpp|$(echo $SW_CPP)|")
+ ARCH="$ARCH -DSENRAN_VK_MESA -DSENRAN_VULKAN -D_GNU_SOURCE -D_DEFAULT_SOURCE -DVK_NO_PROTOTYPES -DVULKAN_HPP_NO_CONSTRUCTORS -DVULKAN_HPP_NO_SPACESHIP_OPERATOR -DVULKAN_HPP_DISPATCH_LOADER_DYNAMIC=1 -DVULKAN_HPP_ENABLE_DYNAMIC_LOADER_TOOL=0"
+ CXXSRC="$CXXSRC $(ls $V/renderer/src/vulkan/*.cpp | grep -v overlay_renderer.cpp | tr '\n' ' ') $V/vkutil/src/*.cpp"
+ dkp-pacman -S --needed --noconfirm switch-zlib switch-libexpat > "$B/pacman.log" 2>&1 || tail -5 "$B/pacman.log"
+-CSRC="$CSRC $C/switch/*.c $C/switch/*.S $C/switch/mesa/elf_stubs.c"
++CSRC="$CSRC $C/switch/*.c $C/switch/*.S $MESABO2/src/elf_stubs.c"
+ export B INC ARCH
+ for f in $CXXSRC $CSRC; do echo "$f"; done | xargs -P"$(nproc)" -I{} sh -c '
+   n=$(echo {} | sed "s|/|_|g")
+@@ -37,22 +39,22 @@ ok=$(find "$B/obj" -name '*.o' | wc -l); gagal=$(find "$B/err" -name '*.log' | w
+     echo "--- per file (3 error pertama)"
+     for l in "$B"/err/*.log; do [ -f "$l" ] || continue; echo "== $(basename "$l" .log)"; grep -m3 -E '(fatal )?error:' "$l"; done
+ } >> "$B/report.txt"
+-link_senran() {
++link_game() {
+     SA="$MESA_SDK/lib/libvulkan.a $PORT/lib/libexpat.a $MESA_SDK/lib/libzstd.a $PORT/lib/libz.a $DKP/libnx/lib/libnx.a"
+     aarch64-none-elf-g++ -specs="$DKP/libnx/switch.specs" -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE \
+         -Wl,-z,notext -Wl,-u,vkGetInstanceProcAddr "$B"/obj/*.o -L"$PORT/lib" -L"$DKP/libnx/lib" $AVLIBS \
+-        $SA $SA -lstdc++ -lm -pthread -o "$B/senran.elf" 2> "$B/link.log"
++        $SA $SA -lstdc++ -lm -pthread -o "$B/game.elf" 2> "$B/link.log"
+ }
+ hasil=1
+ if [ "$gagal" -eq 0 ] && [ "$ok" -gt 0 ]; then
+     AVLIBS=$(PKG_CONFIG_LIBDIR="$PORT/lib/pkgconfig" pkg-config --static --libs libavformat libavcodec libswresample libavutil 2>/dev/null) \
+         || AVLIBS="-lavformat -lavcodec -lswresample -lavutil -lz -lbz2"
+-    if link_senran; then
++    if link_game; then
+         mkdir -p "$B/romfs" && cp -r "$V/shaders-builtin" "$B/romfs/"
+-        aarch64-none-elf-nm -n --defined-only "$B/senran.elf" | grep -E ' [tTwW] ' > "$B/romfs/symbols.txt"
+-        NRO_NAME=Senran-Switch; TITLE="Senran Kagura: Estival Versus"
+-        "$DKP/tools/bin/nacptool" --create "$TITLE" "SenranEV-Vita" "0.0.1" "$B/senran.nacp" &&
+-        "$DKP/tools/bin/elf2nro" "$B/senran.elf" "$B/$NRO_NAME.nro" --nacp="$B/senran.nacp" --icon="$C/switch/icon.jpg" --romfsdir="$B/romfs" &&
++        aarch64-none-elf-nm -n --defined-only "$B/game.elf" | grep -E ' [tTwW] ' > "$B/romfs/symbols.txt"
++        NRO_NAME=Toukiden2-Switch; TITLE="Toukiden 2"
++        "$DKP/tools/bin/nacptool" --create "$TITLE" "Toukiden-Switch" "0.0.1" "$B/game.nacp" &&
++        "$DKP/tools/bin/elf2nro" "$B/game.elf" "$B/$NRO_NAME.nro" --nacp="$B/game.nacp" --romfsdir="$B/romfs" &&
+         { echo "NRO: berhasil dibuat" >> "$B/report.txt"; hasil=0; }
+     else
+         {
+diff --git a/TOOLS/recomp/armrecomp.py b/TOOLS/recomp/armrecomp.py
+index d6c1f68..c7019c3 100644
+--- a/TOOLS/recomp/armrecomp.py
++++ b/TOOLS/recomp/armrecomp.py
+@@ -224,7 +224,7 @@ def parse_mn(mn):
+     return mn, sf, cond, suf
+ 
+ KNOWN = set("""mov mvn movw movt add adc sub sbc rsb rsc mul mla mls smull umull smlal umlal and orr eor bic orn
+-lsl lsr asr ror rrx cmp cmn tst teq ubfx sbfx bfi bfc uxtb uxth sxtb sxth uxtab uxtah sxtab sxtah clz rev rev16 revsh rbit
++lsl lsr asr ror rrx cmp cmn tst teq ubfx sbfx bfi bfc uxtb uxth sxtb sxth uxtab uxtah sxtab sxtah clz rev rev16 revsh rbit uqsub8
+ addw subw adr b bl blx bx cbz cbnz tbb tbh push pop ldm ldmia ldmdb stm stmia stmdb ldr ldrb ldrh ldrsb ldrsh ldrd str strb strh strd
+ ldrex strex ldrexb strexb ldrexh strexh ldrexd strexd clrex mrc vcvtb dmb dsb isb nop hint pld it ite itt itet itte itee ittt itett ittee
+ vldr vstr vmov vadd vsub vmul vdiv vneg vabs vsqrt vmla vmls vnmul vnmla vnmls vcmp vcmpe vmrs vmsr vcvt vpush vpop
+@@ -251,6 +251,19 @@ def tr(fn, addr, size, mn, opstr, raw):
+         # perangkap disengaja (mis. setelah pesan assert): perilaku asli = berhenti
+         return ("ret", [f"TRAP(0x{addr:08X}u); return;"])
+ 
++    if base == "uqsub8" and len(ops) == 3:
++        d, n, m = R(reg(ops[0])), R(reg(ops[1])), R(reg(ops[2]))
++        E(f"{{ uint32_t _a = {n}, _b = {m}, _v = 0; for (int _i = 0; _i < 32; _i += 8) {{ uint32_t _x = (_a >> _i) & 255u, _y = (_b >> _i) & 255u; if (_x > _y) _v |= (_x - _y) << _i; }} {d} = _v; }}")
++        return ("seq", L)
++    if base == "ssat" and len(ops) in (3, 4):
++        # Flag Q (sticky) tidak dimodelkan.
++        d, bits = reg(ops[0]), imm(ops[1])
++        v = R(reg(ops[2]))
++        if len(ops) == 4:
++            v, _ = shift_expr(v, ops[3])
++        hi = (1 << (bits - 1)) - 1
++        E(f"{{ int32_t _v = (int32_t)({v}); {R(d)} = (uint32_t)(_v > {hi} ? {hi} : _v < -{hi} - 1 ? -{hi} - 1 : _v); }}")
++        return ("seq", L)
+     # ---- data processing
+     if base in ("mov", "mvn"):
+         d = reg(ops[0])
+@@ -863,6 +876,18 @@ def neon(base, suf, ops, L):
+             else:
+                 E(f"c->s[{d[i]}] = c->s[{a[i]}] >> {n};")
+         return
++    if base in ("vshr", "vshl") and suf in ("i64", "u64", "s64") and len(ops) == 3 and ops[2].startswith("#"):
++        d, a = lanes(vreg(ops[0])), lanes(vreg(ops[1])); n = imm(ops[2])
++        for i in range(0, len(d), 2):
++            A = f"(((uint64_t)c->s[{a[i+1]}] << 32) | c->s[{a[i]}])"
++            if base == "vshl":
++                e = f"({A} << {n})"
++            elif suf == "s64":
++                e = f"(uint64_t)((int64_t){A} >> {min(n, 63)})"
++            else:
++                e = f"({A} >> {n})" if n < 64 else "0ull"
++            E(f"{{ uint64_t _r = {e}; c->s[{d[i]}] = (uint32_t)_r; c->s[{d[i+1]}] = (uint32_t)(_r >> 32); }}")
++        return
+     if base in ("vsli", "vsri") and suf == "64" and len(ops) == 3:
+         d, a = lanes(vreg(ops[0])), lanes(vreg(ops[1])); n = imm(ops[2])
+         for i in range(0, len(d), 2):
+diff --git a/TOOLS/recomp/hle/hle_crt.c b/TOOLS/recomp/hle/hle_crt.c
+index 3517fb6..83d8368 100644
+--- a/TOOLS/recomp/hle/hle_crt.c
++++ b/TOOLS/recomp/hle/hle_crt.c
+@@ -17,6 +17,7 @@ void hle_init_vars(void) {
+     gheap_init(&g_heap, GUEST_HEAP_BASE, GUEST_HEAP_SIZE);
+     /* _Touptab/_Tolotab (Dinkumware): variabel = pointer ke tabel short, indeks -1 (EOF) .. 255, locale "C".
+        Pola pemakaian terverifikasi: fn_812DF294 → ldr r0,[var]; ldrsh r0,[r0, r1, lsl #1]. */
++#ifdef VAR_SceLibc_D662E07C
+     uint32_t tu = VAR_SceLibc_36878958 + 0x10, tl = VAR_SceLibc_D662E07C + 0x10;
+     for (int i = -1; i < 256; i++) {
+         int up = i < 0 ? -1 : toupper(i), lo = i < 0 ? -1 : tolower(i);
+@@ -24,9 +25,14 @@ void hle_init_vars(void) {
+     }
+     ST32(VAR_SceLibc_36878958, tu + 2);
+     ST32(VAR_SceLibc_D662E07C, tl + 2);
++#endif
++#ifdef VAR_SceLibKernel_93B8AA67
+     ST32(VAR_SceLibKernel_93B8AA67, 0x5EC0A11Eu);
++#endif
+     /* ScePerf _pLibPerfCaptureFlagPtr: pointer ke flag capture profiler = 0 (tidak ada Razor) */
++#ifdef VAR_ScePerf_936A5F31
+     ST32(VAR_ScePerf_936A5F31, VAR_ScePerf_936A5F31 + 0x10); ST32(VAR_ScePerf_936A5F31 + 0x10, 0);   /* __stack_chk_guard: nilai bebas, hanya dibandingkan */
++#endif
+ }
+ 
+ /* ---- CRT */
+diff --git a/TOOLS/recomp/hle/hle_fiber.c b/TOOLS/recomp/hle/hle_fiber.c
+index 656983b..e9b66a9 100644
+--- a/TOOLS/recomp/hle/hle_fiber.c
++++ b/TOOLS/recomp/hle/hle_fiber.c
+@@ -1,12 +1,12 @@
+ /* hle_fiber.c — pengganti 5 primitif perpindahan konteks libfiber (SceFiber, LLE) yang mengganti SP secara langsung.
+    Perilaku guest (dibaca dari libfiber.elf, terverifikasi):
+-     fn_80445098(buf)        simpan {sp, r4-r11, lr, d8-d15, fpscr} ke buf, return 0 (setjmp)
+-     fn_804450B0(buf)        muat konteks buf, gabung FPSCR (bit 0xF80000FF dari FPSCR saat ini), lalu lanjut ke
++     fn_80508098(buf)        simpan {sp, r4-r11, lr, d8-d15, fpscr} ke buf, return 0 (setjmp)
++     fn_805080B0(buf)        muat konteks buf, gabung FPSCR (bit 0xF80000FF dari FPSCR saat ini), lalu lanjut ke
+                              lr tersimpan dengan r0=r1=r2=r3=0xDEADBEEF dan d0-d3,d16-d31 = pola racun (longjmp)
+-     fn_804450E4(buf, flag)  sama dengan B0, plus *flag = 0x5A5A5A5A (dmb) setelah stack lama tidak dipakai
+-     fn_80445000(desc)       fiber baru: desc{+0 entry,+4 a0,+8 a1,+C sp,+10 dst,+14 src}: *(u64*)dst = *(u64*)src,
+-                             sp = desc.sp, panggil entry(a0,a1); saat entry kembali → r0 = 1 → fn_80445148
+-     fn_80445064(desc)       sama dengan 000, plus *desc[+0x18] = 0x5A5A5A5A (dmb) sebelum entry
++     fn_805080E4(buf, flag)  sama dengan B0, plus *flag = 0x5A5A5A5A (dmb) setelah stack lama tidak dipakai
++     fn_80508000(desc)       fiber baru: desc{+0 entry,+4 a0,+8 a1,+C sp,+10 dst,+14 src}: *(u64*)dst = *(u64*)src,
++                             sp = desc.sp, panggil entry(a0,a1); saat entry kembali → r0 = 1 → fn_80508148
++     fn_80508064(desc)       sama dengan 000, plus *desc[+0x18] = 0x5A5A5A5A (dmb) sebelum entry
+    Model host: setiap konteks fiber = coroutine host (coro.h, stack host sendiri, CPU guest sendiri).
+    Titik simpan dibungkus setjmp di frame pemanggil (armrecomp --setjmp); restore = pindah coroutine + longjmp. */
+ #define _GNU_SOURCE
+@@ -53,7 +53,7 @@ static SaveSlot *slot_for(uint32_t buf, int create) {
+     return NULL;
+ }
+ 
+-/* dipanggil pembungkus setjmp sebelum f_80445098: daftarkan buf (c->r[0]) → coroutine & CPU saat ini */
++/* dipanggil pembungkus setjmp sebelum f_80508098: daftarkan buf (c->r[0]) → coroutine & CPU saat ini */
+ jmp_buf *fiber_save_slot(CPU *c) {
+     SaveSlot *s = slot_for(c->r[0], 1);
+     s->co = cur_coro(c);
+@@ -61,8 +61,8 @@ jmp_buf *fiber_save_slot(CPU *c) {
+     return &s->jb;
+ }
+ 
+-/* fn_80445098: tulis konteks ke buf dengan tata letak yang sama seperti guest, return 0 */
+-void f_80445098(CPU *c) {
++/* fn_80508098: tulis konteks ke buf dengan tata letak yang sama seperti guest, return 0 */
++void f_80508098(CPU *c) {
+     uint32_t b = c->r[0];
+     ST32(b, c->r[13]);
+     for (int i = 0; i < 8; i++) ST32(b + 4 + 4 * i, c->r[4 + i]);
+@@ -100,7 +100,7 @@ static void restore(CPU *c, uint32_t buf, uint32_t flag) {
+     for (int i = 0; i < 16; i++) t->s[16 + i] = LD32(buf + 40 + 4 * i);
+     uint32_t saved = LD32(buf + 104), curf = FPSCR_GET(c);
+     FPSCR_SET(t, (saved & ~0xF80000FFu) | (curf & 0xF80000FFu));
+-    poison_volatile(t, LD32(0x80445124u), LD32(0x80445128u));
++    poison_volatile(t, LD32(0x80508124u), LD32(0x80508128u));
+     Coro *me = cur_coro(c), *to = s->co;
+     to->pending = &s->jb;
+     if (to == me) { if (flag) { __atomic_thread_fence(__ATOMIC_SEQ_CST); ST32(flag, 0x5A5A5A5Au); } do_pending(me); }
+@@ -108,8 +108,8 @@ static void restore(CPU *c, uint32_t buf, uint32_t flag) {
+     coro_switch(&me->uc, &to->uc);
+     do_pending(me);
+ }
+-void f_804450B0(CPU *c) { restore(c, c->r[0], 0); }
+-void f_804450E4(CPU *c) { restore(c, c->r[0], c->r[1]); }
++void f_805080B0(CPU *c) { restore(c, c->r[0], 0); }
++void f_805080E4(CPU *c) { restore(c, c->r[0], c->r[1]); }
+ 
+ static void fiber_tramp(void) {
+     Coro *me = tls_coro;           /* diset oleh start sebelum coro_switch */
+@@ -118,11 +118,11 @@ static void fiber_tramp(void) {
+     ST32(me->dst, LD32(me->src)); ST32(me->dst + 4, LD32(me->src + 4));
+     if (me->rel_flag) { __atomic_thread_fence(__ATOMIC_SEQ_CST); ST32(me->rel_flag, 0x5A5A5A5Au); }
+     nc->r[0] = me->a0; nc->r[1] = me->a1;
+-    nc->r[14] = 0x8044505Du;
++    nc->r[14] = 0x8050805Du;
+     call_indirect(nc, me->entry);
+     nc->r[0] = 1;
+-    f_80445148(nc);                /* keluar fiber: memindahkan ke konteks lain, tidak kembali */
+-    fprintf(stderr, "fiber: fn_80445148 kembali\n"); abort();
++    f_80508148(nc);                /* keluar fiber: memindahkan ke konteks lain, tidak kembali */
++    fprintf(stderr, "fiber: fn_80508148 kembali\n"); abort();
+ }
+ 
+ /* Coroutine per stack guest fiber. Fiber baru di stack yang sama menimpa stack guest lama, jadi coroutine lama
+@@ -159,7 +159,7 @@ static void start(CPU *c, uint32_t desc, int with_flag) {
+     CPU *nc = calloc(1, sizeof(CPU));
+     memcpy(nc->s, c->s, sizeof nc->s);
+     nc->fpscr = c->fpscr; nc->fN = c->fN; nc->fZ = c->fZ; nc->fC = c->fC; nc->fV = c->fV;
+-    poison_volatile(nc, LD32(0x80445124u), LD32(0x80445128u));
++    poison_volatile(nc, LD32(0x80508124u), LD32(0x80508128u));
+     nc->r[2] = nc->r[3] = POISON;
+     nc->r[13] = LD32(desc + 0xC);
+     n->cpu = nc;
+@@ -172,5 +172,5 @@ static void start(CPU *c, uint32_t desc, int with_flag) {
+     coro_switch(&me->uc, &n->uc);
+     do_pending(me);
+ }
+-void f_80445000(CPU *c) { start(c, c->r[0], 0); }
+-void f_80445064(CPU *c) { start(c, c->r[0], 1); }
++void f_80508000(CPU *c) { start(c, c->r[0], 0); }
++void f_80508064(CPU *c) { start(c, c->r[0], 1); }
+diff --git a/TOOLS/recomp/hle/hle_io.c b/TOOLS/recomp/hle/hle_io.c
+index 4bf4c13..911d39a 100644
+--- a/TOOLS/recomp/hle/hle_io.c
++++ b/TOOLS/recomp/hle/hle_io.c
+@@ -12,7 +12,7 @@
+ #include "guest_io.h"
+ 
+ void hle_map_path(const char *g, char *out, size_t cap) {
+-    const char *root = getenv("SENRAN_GAME_ROOT"); if (!root) root = "PCSE00787";
++    const char *root = getenv("SENRAN_GAME_ROOT"); if (!root) root = "PCSE00940";
+     const char *data = getenv("SENRAN_DATA_ROOT"); if (!data) data = "./data";
+     if (!strncmp(g, "app0:", 5)) { const char *p = g + 5; while (*p == '/') p++; snprintf(out, cap, "%s/%s", root, p); return; }
+     const char *col = strchr(g, ':');
+diff --git a/TOOLS/recomp/hle/hle_kernel.c b/TOOLS/recomp/hle/hle_kernel.c
+index 7be6baf..7f3b043 100644
+--- a/TOOLS/recomp/hle/hle_kernel.c
++++ b/TOOLS/recomp/hle/hle_kernel.c
+@@ -2,6 +2,7 @@
+    Signature dari vitasdk/vita-headers (psp2/kernel/...). Argumen ke-5 dst. diambil dari stack guest.
+    Thread guest = pthread host, masing-masing punya CPU dan stack guest sendiri. */
+ #include "recomp_funcs.h"
++#include "recomp_vars.h"
+ #include "guest_heap.h"
+ #include "hle_util.h"
+ #include <stdio.h>
+@@ -141,6 +142,24 @@ void hlen_sceKernelCreateLwMutex(CPU *c) {  /* sceKernelCreateLwMutex(work, name
+     ST32(c->r[0], LW_MAGIC); ST32(c->r[0] + 4, (uint32_t)i);
+     c->r[0] = 0;
+ }
++/* SceKernelLwMutexInfo 0x40 byte (vita-headers lw_mutex.h); init_count & num_wait_threads tidak dilacak (0) */
++void hlen_sceKernelGetLwMutexInfo(CPU *c) {  /* sceKernelGetLwMutexInfo(work, info) */
++    uint32_t work = c->r[0], info = c->r[1];
++    KObj *o = work ? lw_get(work, K_LWMUTEX) : NULL;
++    if (!o || !info) { fprintf(stderr, "GetLwMutexInfo: argumen tak dikenal r0=%08X r1=%08X\n", work, info); c->r[0] = ERR_UNKNOWN_UID; return; }
++    pthread_mutex_lock(&o->m);
++    int owned = o->owned, count = o->count; pthread_t owner = o->owner;
++    pthread_mutex_unlock(&o->m);
++    uint32_t owner_id = 0;
++    for (int i = 1; owned && i < MAX_K; i++)
++        if (kobj[i].type == K_THREAD && kobj[i].started && !kobj[i].finished && pthread_equal(kobj[i].th, owner)) { owner_id = uid_of(i); break; }
++    uint32_t v[16] = { 0x40, uid_of((int)(o - kobj)) };
++    memcpy(&v[2], o->name, 32);
++    v[10] = o->recursive ? 2 : 0; v[11] = work; v[13] = (uint32_t)count; v[14] = owner_id;
++    uint32_t n = LD32(info); if (n > 0x40) n = 0x40;
++    for (uint32_t off = 4; off + 4 <= n; off += 4) ST32(info + off, v[off / 4]);
++    c->r[0] = 0;
++}
+ void hlen_sceKernelDeleteLwMutex(CPU *c) {  /* sceKernelDeleteLwMutex(work) */
+     KObj *o = lw_get(c->r[0], K_LWMUTEX); if (o) kfree(o); ST32(c->r[0], 0); c->r[0] = 0;
+ }
+@@ -525,8 +544,8 @@ void hlen_sceKernelGetProcessTime(CPU *c) { uint64_t u = now_us(); ST32(c->r[0],
+ void hlen_sceKernelGetProcessTimeWide(CPU *c) { uint64_t u = now_us(); c->r[0] = (uint32_t)u; c->r[1] = (uint32_t)(u >> 32); } /* sceKernelGetProcessTimeWide */
+ void hlen_sceKernelGetProcessTimeLow(CPU *c) { c->r[0] = (uint32_t)now_us(); }   /* sceKernelGetProcessTimeLow */
+ void hlen_sceKernelGetSystemTimeWide(CPU *c) { uint64_t u = now_us(); c->r[0] = (uint32_t)u; c->r[1] = (uint32_t)(u >> 32); }
+-/* 0x9F793F84 = sceKernelGetMainModuleSdkVersion (basis data NID Vita3K). Nilai dari SceProcessParam eboot PCSE00787. */
+-void hlen_nid_SceLibKernel_9F793F84(CPU *c) { c->r[0] = 0x03300031u; }
++/* 0x9F793F84 = sceKernelGetMainModuleSdkVersion (basis data NID Vita3K): fw_version di SceProcessParam eboot. */
++void hlen_nid_SceLibKernel_9F793F84(CPU *c) { c->r[0] = LD32(RECOMP_EBOOT_PROCESS_PARAM + 0xC); }
+ void hlen_sceKernelExitThread(CPU *c) {   /* sceKernelExitThread(status) */
+     KObj *o = &kobj[tls_tid];
+     pthread_mutex_lock(&o->m); o->exit_status = c->r[0]; o->finished = 1; pthread_cond_broadcast(&o->cv); pthread_mutex_unlock(&o->m);
+@@ -633,3 +652,20 @@ uint32_t rt_tpidruro(CPU *c) {
+     if (!o->tp_area) { o->tp_area = gheap_memalign(&g_heap, 16, 0x800); memset(MEM + o->tp_area, 0, 0x800); }
+     return o->tp_area;
+ }
++
++/* tambahan Toukiden */
++void hlen_sceKernelPollEventFlag(CPU *c) {  /* (evid, bits, waitMode, outBits*) */
++    KObj *o = kget(c->r[0], K_EVF); if (!o) { c->r[0] = ERR_UNKNOWN_UID; return; }
++    uint32_t pat = c->r[1], mode = c->r[2], pout = c->r[3];
++    if (!pat) { c->r[0] = ERR_EVF_COND; return; }
++    pthread_mutex_lock(&o->m);
++    if (pout) ST32(pout, o->bits);
++    uint32_t r = 0x80028202u; /* SCE_KERNEL_ERROR_EVENT_COND */
++    if (evf_match(o->bits, pat, mode)) { r = 0; if (mode & 2) o->bits = 0; else if (mode & 4) o->bits &= ~pat; }
++    pthread_mutex_unlock(&o->m);
++    c->r[0] = r;
++}
++void hlen_sceKernelWaitThreadEndCB(CPU *c) { wait_end(c); }
++/* handler event thread tidak dipanggil */
++void hlen_sceKernelRegisterThreadEventHandler(CPU *c) { c->r[0] = 0x40F00001u; }
++void hlen_sceKernelUnregisterThreadEventHandler(CPU *c) { c->r[0] = 0; }
+diff --git a/TOOLS/recomp/hle/hle_libc_alloc.c b/TOOLS/recomp/hle/hle_libc_alloc.c
+index c04bdec..8b354e9 100644
+--- a/TOOLS/recomp/hle/hle_libc_alloc.c
++++ b/TOOLS/recomp/hle/hle_libc_alloc.c
+@@ -1,34 +1,9 @@
+-/* hle_libc_alloc.c — pembungkus alokator di dalam libc.suprx (override rekompilasi).
+-   Pembungkus asli memanggil tabel pointer di 0x8036D658.. yang diisi module_start libc; module_start itu dilewati,
+-   sehingga pointernya NULL (di perangkat: call_indirect target 0 dengan lr=0x8032A9F3, r0=1 r1=0x30 = calloc).
+-   Diarahkan ke heap guest yang sama dengan malloc/free milik game. */
++/* hle_libc_alloc.c — sceClibMspace*. Pembungkus alokator libc khusus Senran tidak dipakai di Toukiden. */
+ #include "recomp_funcs.h"
+ #include "hle_util.h"
+ #include "guest_heap.h"
+ #include <string.h>
+ 
+-void f_8032A9C4(CPU *c) { c->r[0] = gheap_malloc(&g_heap, c->r[0]); }      /* malloc */
+-void f_8032A9D4(CPU *c) { if (c->r[0]) gheap_free(&g_heap, c->r[0]); }     /* free */
+-void f_8032A9E4(CPU *c) {                                                  /* calloc(n, size) */
+-    const uint64_t total = (uint64_t)c->r[0] * c->r[1];
+-    const uint32_t p = total > 0xFFFFFFFFu ? 0 : gheap_malloc(&g_heap, (uint32_t)total);
+-    if (p) memset(MEM + p, 0, (size_t)total);
+-    c->r[0] = p;
+-}
+-void f_8032A9F4(CPU *c) {                                                  /* realloc(p, size) */
+-    const uint32_t old = c->r[0], size = c->r[1];
+-    if (!old) { c->r[0] = gheap_malloc(&g_heap, size); return; }
+-    if (!size) { gheap_free(&g_heap, old); c->r[0] = 0; return; }
+-    const uint32_t p = gheap_malloc(&g_heap, size);
+-    if (p) {
+-        const uint32_t have = gheap_usable(&g_heap, old);
+-        memcpy(MEM + p, MEM + old, have < size ? have : size);
+-        gheap_free(&g_heap, old);
+-    }
+-    c->r[0] = p;
+-}
+-void f_8032AA04(CPU *c) { c->r[0] = gheap_memalign(&g_heap, c->r[0], c->r[1]); }   /* memalign(align, size) */
+-
+ /* sceClibMspace* (dipakai librudp dan adhoc_matching): heap terpisah di dalam blok yang diberikan pemanggil.
+    Handle = alamat blok. */
+ #define MAX_MSPACE 16
+diff --git a/TOOLS/recomp/hle/hle_stdio.c b/TOOLS/recomp/hle/hle_stdio.c
+index 53ba853..21e0439 100644
+--- a/TOOLS/recomp/hle/hle_stdio.c
++++ b/TOOLS/recomp/hle/hle_stdio.c
+@@ -15,7 +15,9 @@
+ static struct { uint32_t guest; FILE *f; } files[MAX_FILES];
+ static pthread_mutex_t files_lock = PTHREAD_MUTEX_INITIALIZER;
+ static FILE *host_file(uint32_t g) {
++#ifdef VAR_SceLibc_DDF9BB09
+     if (g == VAR_SceLibc_DDF9BB09) return stderr;
++#endif
+     FILE *r = NULL; pthread_mutex_lock(&files_lock);
+     for (int i = 0; i < MAX_FILES; i++) if (files[i].f && files[i].guest == g) { r = files[i].f; break; }
+     pthread_mutex_unlock(&files_lock); return r;
+diff --git a/TOOLS/recomp/hle/hle_sys.c b/TOOLS/recomp/hle/hle_sys.c
+index a02b360..ff47618 100644
+--- a/TOOLS/recomp/hle/hle_sys.c
++++ b/TOOLS/recomp/hle/hle_sys.c
+@@ -4,6 +4,7 @@
+ #include "recomp_funcs.h"
+ #include "hle_util.h"
+ #include <time.h>
++#include <string.h>
+ 
+ typedef struct { uint32_t buttons; uint8_t lx, ly, rx, ry; } HleInput;
+ HleInput hle_input_state = { 0, 128, 128, 128, 128 };
+@@ -61,3 +62,6 @@ void hlen_sceMotionReset(CPU *c) { c->r[0] = 0; }
+ void hlen_sceMotionStartSampling(CPU *c) { c->r[0] = 0; }
+ void hlen_sceMotionStopSampling(CPU *c) { c->r[0] = 0; }
+ void hlen_sceMotionGetState(CPU *c) { memset(MEM + c->r[0], 0, 0xF8); c->r[0] = 0; }
++
++void hlen_sceCtrlReadBufferPositive2(CPU *c) { hlen_sceCtrlReadBufferPositive(c); }
++void hlen_sceCtrlGetWirelessControllerInfo(CPU *c) { memset(MEM + c->r[0], 0, 16); c->r[0] = 0; } /* tidak ada kontroler nirkabel */
+diff --git a/TOOLS/recomp/hle/hle_time.c b/TOOLS/recomp/hle/hle_time.c
+index d8301cd..dae44ff 100644
+--- a/TOOLS/recomp/hle/hle_time.c
++++ b/TOOLS/recomp/hle/hle_time.c
+@@ -126,3 +126,9 @@ void hlen_sceKernelGetStdin(CPU *c) { RET(0x20000); }
+ void hlen_sceKernelGetStdout(CPU *c) { RET(0x20001); }
+ void hlen_sceKernelGetStderr(CPU *c) { RET(0x20002); }
+ void hlen_sceKernelCallAbortHandler(CPU *c) { fprintf(stderr, "[guest] sceKernelCallAbortHandler(%08X, %08X) lr=%08X\n", c->r[0], c->r[1], c->r[14]); abort(); }
++
++void hlen_sceRtcConvertUtcToLocalTime(CPU *c) {  /* (const SceRtcTick *utc, SceRtcTick *local) */
++    uint64_t t = (uint64_t)LD32(c->r[0]) | ((uint64_t)LD32(c->r[0] + 4) << 32);
++    time_t s = (time_t)((t - RTC_UNIX_EPOCH) / 1000000u); struct tm m; localtime_r(&s, &m);
++    st64(c->r[1], t + (uint64_t)((int64_t)m.tm_gmtoff * 1000000)); c->r[0] = 0;
++}
+diff --git a/TOOLS/recomp/hle/hle_toukiden.c b/TOOLS/recomp/hle/hle_toukiden.c
+new file mode 100644
+index 0000000..251486a
+--- /dev/null
++++ b/TOOLS/recomp/hle/hle_toukiden.c
+@@ -0,0 +1,79 @@
++/* hle_toukiden.c — HLE yang dipakai Toukiden 2 dan belum ada di basis Senran.
++   Tanda tangan mengikuti vita-headers psp2/display.h. SceAudiodec di sini BISU (sukses tanpa sampel). */
++#include <string.h>
++#include <stdint.h>
++#include <time.h>
++#include <unistd.h>
++#include <errno.h>
++#include <stdio.h>
++#include <sys/stat.h>
++#include "hle_util.h"
++#include "guest_io.h"
++
++#define RET0(n) void hlen_##n(CPU *c) { c->r[0] = 0; }
++
++void hlen_sceDisplayGetRefreshRate(CPU *c) { float f = 59.94005f; uint32_t u; memcpy(&u, &f, 4); ST32(c->r[0], u); c->r[0] = 0; }
++void hlen_sceDisplayGetVcount(CPU *c) {
++    struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
++    c->r[0] = (uint32_t)(t.tv_sec * 60 + t.tv_nsec / 16683350);
++}
++void hlen_sceDisplayWaitSetFrameBufCB(CPU *c) { usleep(16683); c->r[0] = 0; }
++void hlen_sceDisplayWaitSetFrameBufMultiCB(CPU *c) { usleep(16683); c->r[0] = 0; }
++
++RET0(sceAudiodecInitLibrary) RET0(sceAudiodecTermLibrary) RET0(sceAudiodecCreateDecoder) RET0(sceAudiodecDeleteDecoder)
++RET0(sceAudiodecDecode) RET0(sceAudiodecClearContext) RET0(sceAudiodecGetInternalError)
++
++/* tidak dipakai layanan online/layar sentuh tambahan */
++RET0(sceNpBasicRegisterInGameDataMessageHandler) RET0(sceNpBasicUnregisterInGameDataMessageHandler)
++RET0(sceTouchGetPixelDensity2)
++
++/* ---- SceIofilemgr yang belum ada di basis Senran */
++static uint32_t io_ret(int r) { return r < 0 ? 0x80010000u | (uint32_t)errno : 0; }
++static const char *host_path(uint32_t g, char *p, size_t cap) { hle_map_path(GSTR(g), p, cap); return p; }
++void hlen_sceIoMkdir(CPU *c) { char p[1024]; c->r[0] = io_ret(mkdir(host_path(c->r[0], p, sizeof p), 0777)); }
++void hlen_sceIoRemove(CPU *c) { char p[1024]; c->r[0] = io_ret(unlink(host_path(c->r[0], p, sizeof p))); }
++void hlen_sceIoRmdir(CPU *c) { char p[1024]; c->r[0] = io_ret(rmdir(host_path(c->r[0], p, sizeof p))); }
++void hlen_sceIoRename(CPU *c) {
++    char a[1024], b[1024]; c->r[0] = io_ret(rename(host_path(c->r[0], a, sizeof a), host_path(c->r[1], b, sizeof b)));
++}
++RET0(sceIoSync) RET0(sceIoChstat)
++void hlen_sceIoPwrite(CPU *c) {  /* (fd, buf, size, SceOff @stack); lewat buffer perantara (lihat guest_io.h) */
++    int fd = hle_host_fd(c->r[0]); if (fd < 0) { c->r[0] = 0x80010000u | EBADF; return; }
++    uint64_t off = (uint64_t)STACK_ARG(c, 0) | ((uint64_t)STACK_ARG(c, 1) << 32);
++    off_t old = lseek(fd, 0, SEEK_CUR);
++    if (lseek(fd, (off_t)off, SEEK_SET) < 0) { c->r[0] = 0x80010000u | (uint32_t)errno; return; }
++    ssize_t n = guest_write(fd, MEM + c->r[1], c->r[2]);
++    c->r[0] = n < 0 ? 0x80010000u | (uint32_t)errno : (uint32_t)n;
++    lseek(fd, old, SEEK_SET);
++}
++
++/* ---- direktori. SceIoDirent 0x160: SceIoStat 0x58, d_name[256] @0x58 */
++#include <dirent.h>
++#define MAX_DIR 32
++static DIR *dirs[MAX_DIR]; static char dirpath[MAX_DIR][1024];
++void hlen_sceIoDopen(CPU *c) {
++    char p[1024]; hle_map_path(GSTR(c->r[0]), p, sizeof p);
++    DIR *d = opendir(p);
++    if (!d) { c->r[0] = (0x80010000u | (uint32_t)(errno)); return; }
++    for (int i = 0; i < MAX_DIR; i++) if (!dirs[i]) { dirs[i] = d; snprintf(dirpath[i], 1024, "%s", p); c->r[0] = 0x20000u + (uint32_t)i; return; }
++    closedir(d); c->r[0] = (0x80010000u | (uint32_t)(EMFILE));
++}
++void hlen_sceIoDread(CPU *c) {
++    uint32_t i = c->r[0] - 0x20000u, out = c->r[1];
++    if (i >= MAX_DIR || !dirs[i]) { c->r[0] = (0x80010000u | (uint32_t)(EBADF)); return; }
++    struct dirent *e;
++    do e = readdir(dirs[i]); while (e && (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")));
++    if (!e) { c->r[0] = 0; return; }
++    char p[1300]; snprintf(p, sizeof p, "%s/%s", dirpath[i], e->d_name);
++    struct stat st; if (stat(p, &st)) memset(&st, 0, sizeof st);
++    memset(MEM + out, 0, 0x160);
++    ST32(out, (S_ISDIR(st.st_mode) ? 0x1000u : 0x2000u) | 0x01FFu);
++    ST32(out + 8, (uint32_t)st.st_size); ST32(out + 12, (uint32_t)((uint64_t)st.st_size >> 32));
++    snprintf((char *)MEM + out + 0x58, 256, "%s", e->d_name);
++    c->r[0] = 1;
++}
++void hlen_sceIoDclose(CPU *c) {
++    uint32_t i = c->r[0] - 0x20000u;
++    if (i >= MAX_DIR || !dirs[i]) { c->r[0] = (0x80010000u | (uint32_t)(EBADF)); return; }
++    closedir(dirs[i]); dirs[i] = NULL; c->r[0] = 0;
++}
+diff --git a/TOOLS/recomp/main_boot.c b/TOOLS/recomp/main_boot.c
+index 658e23b..71c07cb 100644
+--- a/TOOLS/recomp/main_boot.c
++++ b/TOOLS/recomp/main_boot.c
+@@ -18,8 +18,8 @@ int main(int argc, char **argv) {
+     switch_setup();
+ #endif
+     /* modul terdekripsi (eboot.elf, libc.elf, ...) satu folder dengan aset game (app0:):
+-       $SENRAN_VITADUMP, default $SENRAN_GAME_ROOT, default "PCSE00787" */
+-    const char *vd = getenv("SENRAN_VITADUMP"); if (!vd) vd = getenv("SENRAN_GAME_ROOT"); if (!vd) vd = "PCSE00787";
++       $SENRAN_VITADUMP, default $SENRAN_GAME_ROOT, default "PCSE00940" */
++    const char *vd = getenv("SENRAN_VITADUMP"); if (!vd) vd = getenv("SENRAN_GAME_ROOT"); if (!vd) vd = "PCSE00940";
+     for (unsigned i = 0; i < recomp_module_count; i++) {
+         char p[1024]; snprintf(p, sizeof p, "%s/%s", vd, recomp_modules[i].image);
+         if (rt_load_image_checked(p, recomp_modules[i].seg0_vaddr)) { fprintf(stderr, "gagal muat %s\n", p); return 1; }
+diff --git a/TOOLS/recomp/recomp_link.py b/TOOLS/recomp/recomp_link.py
+index 4e65e31..bfd4160 100644
+--- a/TOOLS/recomp/recomp_link.py
++++ b/TOOLS/recomp/recomp_link.py
+@@ -89,7 +89,7 @@ def main():
+     with open(os.path.join(out, "recomp_vars.h"), "w") as f:
+         f.write("#pragma once\n/* alamat guest variabel import: ekspor modul LLE, atau area HLE 0x8F000000 */\n")
+         # alamat sce_process_param eboot (ekspor variabel NID 70FBA1E7), berbeda tiap versi game
+-        params = [addr for m in mods if m["name"] == "eboot" for _, kind, nid, addr, _ in m["exports"]
++        params = [addr for m in mods[-1:] for _, kind, nid, addr, _ in m["exports"]
+                   if kind == "V" and nid == "70FBA1E7"]
+         if len(params) != 1:
+             raise SystemExit("eboot: ekspor sce_process_param tidak ditemukan")
+@@ -97,7 +97,8 @@ def main():
+         i = 0
+         for lib, nid in vkeys:
+             a = evar.get((lib, nid))
+-            if (lib, nid) in efallback:
++            # kecuali _Ctype/_Touptab: tabel konstan di data libc, sah tanpa module_start (dipakai Toukiden)
++            if (lib, nid) in efallback and nid not in ("3CE6109D", "36878958"):
+                 a = None   # variabel modul cadangan (libc tanpa module_start) tetap di area HLE
+             if a is None:
+                 a = 0x8F000000 + 0x1000 * i; i += 1
+diff --git a/TOOLS/recomp/rt_host.c b/TOOLS/recomp/rt_host.c
+index f49e23f..cc0577b 100644
+--- a/TOOLS/recomp/rt_host.c
++++ b/TOOLS/recomp/rt_host.c
+@@ -36,7 +36,12 @@ void recomp_unimpl(CPU *c, uint32_t addr) { (void)c; fprintf(stderr, "UNIMPL @0x
+ void recomp_trap(CPU *c, uint32_t addr) { (void)c; fprintf(stderr, "TRAP (bkpt/udf) @0x%08X\n", addr); abort(); }
+ void recomp_noreturn(CPU *c, uint32_t addr) { (void)c; fprintf(stderr, "NORETURN setelah 0x%08X\n", addr); exit(3); }
+ void hle_missing(CPU *c, const char *lib, const char *name, uint32_t nid) {
+-    (void)c; fprintf(stderr, "HLE belum ada: %s %s (0x%08X)\n", lib, name, nid); abort();
++    /* tahap porting: catat tiap fungsi sekali, kembalikan 0, dan lanjut */
++    static uint32_t seen[256]; static unsigned ns;
++    c->r[0] = 0;
++    for (unsigned i = 0; i < ns && i < 256; i++) if (seen[i] == nid) return;
++    if (ns < 256) seen[ns++] = nid;
++    fprintf(stderr, "HLE belum ada: %s %s (0x%08X)\n", lib, name, nid);
+ }
+ 
+ /* memuat ELF modul Vita (dump terdekripsi: PT_LOAD pada vaddr asli) atau linked.elf (section) ke MEM.

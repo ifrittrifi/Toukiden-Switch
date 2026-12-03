@@ -15,5 +15,6 @@ Tidak memuat kode atau data game. Jalankan lewat *title override* (tahan R saat
 membuka sebuah game, lalu pilih dari hbmenu), bukan lewat Album. Hasil tersimpan
 di `/toukiden/probe.txt`.
 
-**Port game penuh tidak boleh dibangun di repository publik ini**: hasil
+**Port game penuh tidak boleh dibangun di repository publik ini** (lihat
+`game/README.md`): hasil
 rekompilasi adalah turunan kode game.
