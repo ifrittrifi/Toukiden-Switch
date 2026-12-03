@@ -17,3 +17,8 @@ jobs:
           name: toukiden-viewer
           path: switch/build/toukiden-viewer.nro
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: toukiden-probe
+          path: switch/build/toukiden-probe.nro
+          if-no-files-found: error

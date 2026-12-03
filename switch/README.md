@@ -9,3 +9,11 @@ Homebrew kecil untuk menampilkan satu mesh di Switch. Bukan port game.
 4. Stik kiri: putar. Stik kanan: perbesar. Tombol +: keluar.
 
 Jangan commit `model.obj` (aset berhak cipta).
+
+## toukiden-probe.nro (uji kelayakan port)
+Tidak memuat kode atau data game. Jalankan lewat *title override* (tahan R saat
+membuka sebuah game, lalu pilih dari hbmenu), bukan lewat Album. Hasil tersimpan
+di `/toukiden/probe.txt`.
+
+**Port game penuh tidak boleh dibangun di repository publik ini**: hasil
+rekompilasi adalah turunan kode game.
