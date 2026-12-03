@@ -28,6 +28,8 @@ extern "C" {
 #include <cassert>
 
 uint64_t PlayerState::get_framerate_microseconds() {
+    if (!format || video_stream_id < 0)
+        return 33333;
     AVRational rational = format->streams[video_stream_id]->avg_frame_rate;
     return 1000000ull * rational.den / rational.num;
 }
@@ -91,16 +93,24 @@ void PlayerState::free_video() {
     video_playing.clear();
 }
 
+// Gagal membuka video tidak mematikan game: pemutar dibiarkan "selesai" (video_playing kosong).
 void PlayerState::switch_video(const std::string &path) {
     free_video();
+    video_stream_id = audio_stream_id = -1;
+
+    // Tanpa "file:", FFmpeg membaca "sdmc:/..." sebagai nama protokol dan menolaknya.
+    const std::string url = "file:" + path;
+    int error = avformat_open_input(&format, url.c_str(), nullptr, nullptr);
+    if (error == 0)
+        error = avformat_find_stream_info(format, nullptr);
+    if (error < 0) {
+        char text[AV_ERROR_MAX_STRING_SIZE] = {};
+        av_strerror(error, text, sizeof(text));
+        LOG_ERROR("Cannot open video '{}': {}", path, text);
+        free_video();
+        return;
+    }
     video_playing = path;
-
-    int error = avformat_open_input(&format, path.c_str(), nullptr, nullptr);
-    assert(error == 0);
-
-    // Load stream info.
-    error = avformat_find_stream_info(format, nullptr);
-    assert(error >= 0);
 
     video_stream_id = av_find_best_stream(format, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
     audio_stream_id = av_find_best_stream(format, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
@@ -110,7 +120,10 @@ void PlayerState::switch_video(const std::string &path) {
         const AVCodec *video_codec = avcodec_find_decoder(video_stream->codecpar->codec_id);
         video_context = avcodec_alloc_context3(video_codec);
         avcodec_parameters_to_context(video_context, video_stream->codecpar);
-        avcodec_open2(video_context, video_codec, nullptr);
+        if (avcodec_open2(video_context, video_codec, nullptr) < 0) {
+            LOG_ERROR("No video decoder for '{}'", path);
+            video_stream_id = -1;
+        }
     }
 
     if (audio_stream_id >= 0) {
@@ -118,7 +131,10 @@ void PlayerState::switch_video(const std::string &path) {
         const AVCodec *audio_codec = avcodec_find_decoder(audio_stream->codecpar->codec_id);
         audio_context = avcodec_alloc_context3(audio_codec);
         avcodec_parameters_to_context(audio_context, audio_stream->codecpar);
-        avcodec_open2(audio_context, audio_codec, nullptr);
+        if (avcodec_open2(audio_context, audio_codec, nullptr) < 0) {
+            LOG_ERROR("No audio decoder for '{}'", path);
+            audio_stream_id = -1;
+        }
     }
 }
 
@@ -181,6 +197,8 @@ std::vector<int16_t> PlayerState::receive_audio() {
                 // Play the next video (if there is any).
                 switch_video(videos_queue.front());
                 videos_queue.pop();
+                if (video_playing.empty() || audio_stream_id < 0)
+                    break;
                 continue;
             }
         }
@@ -234,6 +252,8 @@ std::vector<uint8_t> PlayerState::receive_video() {
                 // Play the next video (if there is any).
                 switch_video(videos_queue.front());
                 videos_queue.pop();
+                if (video_playing.empty() || video_stream_id < 0)
+                    break;
                 continue;
             }
         }
