@@ -11,6 +11,7 @@
 #include <time.h>
 #include <errno.h>
 #include <unistd.h>
+static int trace_kernel(void) { static int t = -1; if (__builtin_expect(t < 0, 0)) t = getenv("SENRAN_TRACE_KERNEL") != NULL; return t; }   /* getenv sekali saja */
 
 #define ERR_UNKNOWN_UID        0x80028001u
 #define ERR_WAIT_TIMEOUT       0x80028005u
@@ -517,7 +518,7 @@ void hlen_sceKernelAllocMemBlock(CPU *c) {
     memset(MEM + b, 0, sz);
     kobj[i].base = b; kobj[i].size = sz;
     c->r[0] = uid_of(i);
-    if (getenv("SENRAN_TRACE_KERNEL")) fprintf(stderr, "[kernel] AllocMemBlock '%s' type=0x%08X size=0x%X align=0x%X -> uid 0x%08X base 0x%08X\n", kobj[i].name, type, sz, align, c->r[0], b);
+    if (trace_kernel()) fprintf(stderr, "[kernel] AllocMemBlock '%s' type=0x%08X size=0x%X align=0x%X -> uid 0x%08X base 0x%08X\n", kobj[i].name, type, sz, align, c->r[0], b);
 }
 void hlen_sceKernelFreeMemBlock(CPU *c) {  /* sceKernelFreeMemBlock(uid) */
     KObj *o = kget(c->r[0], K_MEMBLOCK); if (!o) { c->r[0] = ERR_UNKNOWN_UID; return; }
@@ -526,7 +527,7 @@ void hlen_sceKernelFreeMemBlock(CPU *c) {  /* sceKernelFreeMemBlock(uid) */
 void hlen_sceKernelGetMemBlockBase(CPU *c) {  /* sceKernelGetMemBlockBase(uid, void **base) */
     KObj *o = kget(c->r[0], K_MEMBLOCK); if (!o) { c->r[0] = ERR_UNKNOWN_UID; return; }
     ST32(c->r[1], o->base); c->r[0] = 0;
-    if (getenv("SENRAN_TRACE_KERNEL")) fprintf(stderr, "[kernel] GetMemBlockBase -> 0x%08X\n", o->base);
+    if (trace_kernel()) fprintf(stderr, "[kernel] GetMemBlockBase -> 0x%08X\n", o->base);
 }
 void hlen_sceKernelGetFreeMemorySize(CPU *c) {  /* sceKernelGetFreeMemorySize(info*): {size, size_user, size_cdram, size_phycont} */
     uint32_t p = c->r[0];

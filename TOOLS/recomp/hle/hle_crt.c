@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <ctype.h>
+static int trace_heap(void) { static int t = -1; if (__builtin_expect(t < 0, 0)) t = getenv("SENRAN_TRACE_HEAP") != NULL; return t; }   /* getenv sekali saja */
 
 GHeap g_heap;
 #define A0 c->r[0]
@@ -72,7 +73,7 @@ static GHeap *msp_get(uint32_t hnd) {
 void hlen_mspace_create(CPU *c) {                                               /* mspace_create */
     for (int i = 0; i < MAX_MSP; i++) if (!msp[i].used) {
         msp[i].used = 1; msp[i].base = A0; gheap_init(&msp[i].h, A0 + 64, A1 - 64);
-        if (getenv("SENRAN_TRACE_HEAP")) fprintf(stderr, "[heap] mspace_create(0x%08X, 0x%X) lr=%08X\n", A0, A1, c->r[14]);
+        if (trace_heap()) fprintf(stderr, "[heap] mspace_create(0x%08X, 0x%X) lr=%08X\n", A0, A1, c->r[14]);
         return; }
     A0 = 0;
 }
@@ -83,7 +84,7 @@ void hlen_mspace_destroy(CPU *c) {                                              
 void hlen_mspace_malloc(CPU *c) {
     uint32_t m = A0, sz = A1;
     A0 = gheap_malloc(msp_get(m), sz);
-    if (getenv("SENRAN_TRACE_HEAP")) fprintf(stderr, "[heap] mspace_malloc(0x%08X, 0x%X) -> 0x%08X lr=%08X\n", m, sz, A0, c->r[14]);
+    if (trace_heap()) fprintf(stderr, "[heap] mspace_malloc(0x%08X, 0x%X) -> 0x%08X lr=%08X\n", m, sz, A0, c->r[14]);
 }               /* mspace_malloc(msp, size) */
 void hlen_mspace_free(CPU *c) { gheap_free(msp_get(A0), A1); }                     /* mspace_free(msp, p) */
 /* mspace_memalign: urutan argumen size/align BELUM terverifikasi (wrapper fn_81223F48 menjepit r2 >= 16,

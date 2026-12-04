@@ -9,6 +9,7 @@
 #include <ctype.h>
 #include <pthread.h>
 #include "guest_io.h"
+static int trace_io(void) { static int t = -1; if (__builtin_expect(t < 0, 0)) t = getenv("SENRAN_TRACE_IO") != NULL; return t; }   /* getenv sekali saja */
 
 #define A0 c->r[0]
 #define MAX_FILES 128
@@ -25,7 +26,7 @@ static FILE *host_file(uint32_t g) {
 void hlen_fopen(CPU *c) {
     char p[1024]; hle_map_path(GSTR(c->r[0]), p, sizeof p);
     FILE *f = fopen(p, GSTR(c->r[1]));
-    if (getenv("SENRAN_TRACE_IO")) fprintf(stderr, "[io] fopen %s (%s) -> %s\n", GSTR(c->r[0]), GSTR(c->r[1]), f ? "ok" : "gagal");
+    if (trace_io()) fprintf(stderr, "[io] fopen %s (%s) -> %s\n", GSTR(c->r[0]), GSTR(c->r[1]), f ? "ok" : "gagal");
     if (!f) { fprintf(stderr, "[io] gagal fopen %s\n", GSTR(c->r[0])); A0 = 0; return; }
     uint32_t g = gheap_malloc(&g_heap, 16);
     pthread_mutex_lock(&files_lock);

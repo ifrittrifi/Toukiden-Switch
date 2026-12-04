@@ -10,6 +10,7 @@
 #include <errno.h>
 #include <ctype.h>
 #include "guest_io.h"
+static int trace_io(void) { static int t = -1; if (__builtin_expect(t < 0, 0)) t = getenv("SENRAN_TRACE_IO") != NULL; return t; }   /* getenv sekali saja */
 
 void hle_map_path(const char *g, char *out, size_t cap) {
     const char *root = getenv("SENRAN_GAME_ROOT"); if (!root) root = "PCSE00940";
@@ -41,7 +42,7 @@ static int fds[MAX_FD];
 void hlen_sceIoOpen(CPU *c) {      /* sceIoOpen(path, flags, mode) */
     char p[1024]; hle_map_path(GSTR(c->r[0]), p, sizeof p);
     int fd = open(p, conv_flags(c->r[1]), 0666);
-    if (getenv("SENRAN_TRACE_IO")) fprintf(stderr, "[io] open %s -> %d\n", GSTR(c->r[0]), fd);
+    if (trace_io()) fprintf(stderr, "[io] open %s -> %d\n", GSTR(c->r[0]), fd);
     if (fd < 0) { int e = errno; fprintf(stderr, "[io] gagal open %s (errno %d)\n", GSTR(c->r[0]), e); c->r[0] = sce_errno(e); return; }
     for (int i = 1; i < MAX_FD; i++) if (!fds[i]) { fds[i] = fd + 1; c->r[0] = 0x10000u + (uint32_t)i; return; }
     close(fd); c->r[0] = sce_errno(EMFILE);
