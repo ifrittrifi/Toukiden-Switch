@@ -48,9 +48,10 @@ static float resolution = 1.5f;   /* pengali resolusi render, kelipatan 0,25 (se
 
 /* tombol Vita yang dikirim ZL dan ZR (konstanta psp2common/ctrl.h) */
 static const struct { const char *name; unsigned mask; } vita_button[] = {
-    { "l", 0x0100 }, { "r", 0x0200 }, { "triangle", 0x1000 }, { "circle", 0x2000 }, { "cross", 0x4000 }, { "square", 0x8000 } };
+    { "l", 0x0100 }, { "r", 0x0200 }, { "triangle", 0x1000 }, { "circle", 0x2000 }, { "cross", 0x4000 }, { "square", 0x8000 },
+    { "lock", 0x80000000u } };   /* lock: bukan tombol Vita, penahan serangan (switch_input.c) */
 #define BUTTON_COUNT (sizeof vita_button / sizeof vita_button[0])
-static unsigned trigger_button[2] = { 0, 1 };   /* indeks vita_button untuk ZL, ZR */
+static unsigned trigger_button[2] = { 0, 6 };   /* indeks vita_button untuk ZL, ZR */
 static const char *const trigger_key[2] = { "zl", "zr" };
 unsigned switch_config_trigger(int right) { return vita_button[trigger_button[right != 0]].mask; }
 
@@ -81,7 +82,7 @@ static void write_config(void) {
         for (unsigned i = 0; i < CONFIG_COUNT; i++)
             if (config[i].group == group) fprintf(f, "# %s\n%s=%s\n", config[i].note, config[i].key, config[i].value ? "true" : "false");
     }
-    fprintf(f, "\n# ===== CONTROLS =====\n# tombol Vita untuk ZL dan ZR: l, r, triangle, circle, cross, square\n");
+    fprintf(f, "\n# ===== CONTROLS =====\n# ZL dan ZR: l, r, triangle, circle, cross, square, atau lock\n# lock = selama ditahan, serangan Y/X/A tetap dianggap ditekan walau jari sudah dilepas\n");
     for (int i = 0; i < 2; i++) fprintf(f, "%s=%s\n", trigger_key[i], vita_button[trigger_button[i]].name);
     fclose(f);
 }
