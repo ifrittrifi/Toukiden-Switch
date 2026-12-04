@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <reent.h>
 
 #define BASE "sdmc:/switch/Toukiden2-Switch"
 
@@ -34,6 +35,7 @@ static struct { const char *key; int value, group; const char *note; } config[] 
     { "surface_sync", 0, DISPLAY, "true = salin hasil render ke memori game; hanya untuk resolution bulat" },
     { "zcull", 1, PERFORMANCE, "Vulkan: ZCULL (penolakan depth awal di GPU); false = kembali ke clear depth lewat transfer" },
     { "parallel", 1, PERFORMANCE, "game boleh mendahului renderer satu scene (tumpang tindih CPU dan GPU); matikan bila tampilan salah" },
+    { "scene_stream", 1, PERFORMANCE, "kirim scene ke renderer bertahap tiap 96 draw (renderer mulai lebih awal); matikan bila tampilan salah" },
     { "async_pipeline", 1, PERFORMANCE, "Vulkan: kompilasi pipeline di latar (tanpa tersendat; objek baru bisa telat tampil beberapa frame)" },
     { "perf_report", 1, PERFORMANCE, "Vulkan: log [perf] tiap 600 frame (fps, draw, tunggu fence) + catat lonjakan > 70 ms" },
     { "log_io", 0, DIAGNOSTICS, "catat pembukaan file (memperlambat loading)" },
@@ -151,7 +153,8 @@ static void ram_boost(void) {
     fprintf(stderr, "[clock] memori: hasil 0x%x, memori %u -> %u Hz\n", rc, before, after);
 }
 
-/* GPU naik tepat satu tingkat dari frekuensi saat ini (mis. 307,2 -> 384,0 MHz handheld, 768 -> 844,8 docked). */
+/* GPU naik GPU_STEP_NAIK tingkat dari frekuensi saat ini (handheld: 307,2 -> 384,0 -> 460,8 MHz; docked: 768 -> 844,8 -> 921,6). */
+#define GPU_STEP_NAIK 2
 static void gpu_step_up(void) {
     static const u32 steps[] = { 76800000u, 153600000u, 230400000u, 307200000u, 384000000u, 460800000u, 537600000u, 614400000u,
                                  691200000u, 768000000u, 844800000u, 921600000u, 998400000u, 1075200000u };
@@ -161,8 +164,8 @@ static void gpu_step_up(void) {
     if (R_SUCCEEDED(rc)) {
         gpu_session_open = 1;
         clkrstGetClockRate(&gpu_session, &before);
-        for (unsigned i = 0; i < sizeof steps / sizeof steps[0]; i++)
-            if (steps[i] > before + 1000000u) { target = steps[i]; break; }
+        for (unsigned i = 0, naik = 0; i < sizeof steps / sizeof steps[0]; i++)
+            if (steps[i] > before + 1000000u && ++naik == GPU_STEP_NAIK) { target = steps[i]; break; }
         if (target) rc = clkrstSetClockRate(&gpu_session, target);
         clkrstGetClockRate(&gpu_session, &after);
     }
@@ -195,11 +198,29 @@ static void track_thread(const char *role) {
     mutexUnlock(&tracked_lock);
 }
 
+/* ---- kunci heap malloc/free: putar dulu, baru tidur ----
+   Profil battle berat: thread game kehilangan ~30% waktunya di svcArbitrateLock <- rmutexLock <- _malloc_r/_free_r/_memalign_r,
+   karena thread renderer (driver Vulkan) dan thread game berebut kunci heap newlib. Bagian yang dikunci hanya ratusan nanodetik,
+   tetapi tidur lewat kernel lalu dibangunkan jauh lebih lama. Di sini kunci dicoba berulang dulu (tanpa kernel) dan baru jatuh
+   ke rmutexLock biasa bila masih terkunci, jadi semantik (rekursif, pewarisan prioritas) tidak berubah. Menggantikan
+   __malloc_lock/__malloc_unlock bawaan newlib. */
+static RMutex heap_lock;
+#define HEAP_SPIN 400
+void __malloc_lock(struct _reent *r) {
+    (void)r;
+    for (int i = 0; i < HEAP_SPIN; i++) {
+        if (rmutexTryLock(&heap_lock)) return;
+        __asm__ volatile("yield" ::: "memory");
+    }
+    rmutexLock(&heap_lock);
+}
+void __malloc_unlock(struct _reent *r) { (void)r; rmutexUnlock(&heap_lock); }
+
 /* ---- pengambil sampel PC (diagnostik, hanya bila ada berkas profil.txt): thread mana memakai CPU di fungsi apa ----
    Sebuah thread latar menghentikan sebentar thread game / renderer tiap ~2 ms, membaca PC-nya, lalu melanjutkannya.
    Tiap 600 frame, PC dipetakan ke nama fungsi lewat romfs:/symbols.txt dan 12 teratas ditulis sebagai [prof]. */
 void switch_setup(void);
-#define PROF_SLOTS 3
+#define PROF_SLOTS 6
 #define PROF_MAX 20000
 static u64 prof_pc[PROF_SLOTS][PROF_MAX];
 static unsigned prof_n[PROF_SLOTS];
@@ -209,7 +230,7 @@ static int prof_failed = 0;
 static Thread prof_thread_handle;
 
 static int prof_wanted(const char *name) {
-    return !strcmp(name, "renderer") || !strcmp(name, "OS_Thread [GpuFunc]") || !strcmp(name, "OS_Thread [CpuFunc]");
+    return !name[0] || !strcmp(name, "renderer") || !strcmp(name, "utama") || !strcmp(name, "FrameStepLoop");   /* "" = thread game tanpa nama */
 }
 
 static void prof_sampler(void *arg) {

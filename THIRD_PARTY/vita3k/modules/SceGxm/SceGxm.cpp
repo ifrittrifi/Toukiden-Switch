@@ -1063,6 +1063,10 @@ struct SceGxmContext {
         last_precomputed = false;
     }
 
+#if defined(SENRAN_PORT) && defined(__SWITCH__)
+    unsigned senran_draws = 0;   // draw sejak perintah scene ini terakhir dikirim ke renderer
+#endif
+
     void free_command_list(SceGxmCommandList *command_list) {
         assert(command_list->list);
 
@@ -1255,6 +1259,15 @@ struct SenranPipeline {
 
 bool senran_parallel() {
     static const bool enabled = switch_config("parallel") != 0;
+    return enabled;
+}
+
+// Scene besar (600+ draw) tadinya baru dikirim ke renderer saat sceGxmEndScene, jadi renderer menganggur selama game menyusun
+// scene lalu game menunggu renderer: waktu frame = waktu game + waktu renderer. Dengan pengiriman bertahap renderer mulai
+// menggambar draw awal sementara game masih menyusun sisanya (keduanya jalan bersamaan).
+constexpr unsigned SENRAN_STREAM_DRAWS = 96;
+bool senran_stream_scene() {
+    static const bool enabled = switch_config("parallel") != 0 && switch_config("scene_stream") != 0;
     return enabled;
 }
 
@@ -2744,6 +2757,15 @@ static int gxmDrawElementGeneral(EmuEnvState &emuenv, const char *export_name, c
         context->was_frag_default_uniform_reserved = false;
     }
 
+#if defined(SENRAN_PORT) && defined(__SWITCH__)
+    // posisi ring sudah maju melewati draw ini: aman mengirim semua perintah sampai di sini
+    if (context->state.type == SCE_GXM_CONTEXT_TYPE_IMMEDIATE && senran_stream_scene() && ++context->senran_draws >= SENRAN_STREAM_DRAWS) {
+        context->senran_draws = 0;
+        renderer::submit_command_list(*emuenv.renderer, context->renderer.get(), context->renderer->command_list);
+        renderer::reset_command_list(context->renderer->command_list);
+    }
+#endif
+
     return 0;
 }
 
@@ -2957,11 +2979,14 @@ EXPORT(int, sceGxmEndScene, SceGxmContext *context, SceGxmNotification *vertexNo
     // Submit our command list
     renderer::submit_command_list(*emuenv.renderer, context->renderer.get(), context->renderer->command_list);
     renderer::reset_command_list(context->renderer->command_list);
+#if defined(SENRAN_PORT) && defined(__SWITCH__)
+    context->senran_draws = 0;
+#endif
 
 #if defined(SENRAN_PORT) && defined(__SWITCH__)
     // Thread renderer membaca data vertex dan uniform lewat pointer guest saat memproses perintah. Ring buffer
     // uniform di sini berputar tanpa menunggu pemakainya, jadi game bisa menimpa data yang belum dibaca.
-    // Tunggu sampai semua perintah scene ini diproses sebelum game lanjut (R3 + minus mematikannya untuk pembanding).
+    // Tunggu sampai semua perintah scene ini diproses sebelum game lanjut.
     if (senran_graphics_mode() == 0) {
         const auto began = std::chrono::steady_clock::now();
         if (senran_parallel() && context->state.type == SCE_GXM_CONTEXT_TYPE_IMMEDIATE) {

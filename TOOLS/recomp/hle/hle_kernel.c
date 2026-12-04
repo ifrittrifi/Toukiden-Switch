@@ -406,8 +406,11 @@ void hlen_sceKernelTryLockLwMutex(CPU *c) {   /* (work, count) */
 static __thread CPU *tls_cpu; static __thread int tls_tid;
 static pthread_once_t main_once = PTHREAD_ONCE_INIT;
 static int main_tid;
-static void main_init(void) { main_tid = kalloc(K_THREAD, "main"); kobj[main_tid].started = 1; }
-void hle_thread_attach_main(CPU *c) { pthread_once(&main_once, main_init); tls_cpu = c; tls_tid = main_tid; kobj[main_tid].cpu = c; }
+static volatile int main_ready;
+static void main_init(void) { main_tid = kalloc(K_THREAD, "main"); kobj[main_tid].started = 1; __atomic_store_n(&main_ready, 1, __ATOMIC_RELEASE); }
+/* jalur cepat: pthread_once memakai mutex dan jadi macet saat banyak thread memanggilnya */
+#define ENSURE_MAIN() do { if (__builtin_expect(!__atomic_load_n(&main_ready, __ATOMIC_ACQUIRE), 0)) pthread_once(&main_once, main_init); } while (0)
+void hle_thread_attach_main(CPU *c) { ENSURE_MAIN(); tls_cpu = c; tls_tid = main_tid; kobj[main_tid].cpu = c; }
 
 #ifdef __SWITCH__
 void switch_spread_thread(const char *role, int preferred);   /* switch_setup.c */
@@ -556,7 +559,7 @@ void hlen___sce_aeabi_idiv0(CPU *c) { c->r[0] = 0; }   /* pembagian 0 → hasil 
 void hlen___sce_aeabi_ldiv0(CPU *c) { c->r[0] = 0; c->r[1] = 0; }
 
 /* ---- antarmuka untuk lapisan C++ (compat Vita3K) */
-uint32_t hle_current_thread_uid(void) { pthread_once(&main_once, main_init); return uid_of(tls_tid ? tls_tid : main_tid); }
+uint32_t hle_current_thread_uid(void) { ENSURE_MAIN(); return uid_of(tls_tid ? tls_tid : main_tid); }
 CPU *rt_current_cpu(void) { return tls_cpu; }
 /* panggil fungsi guest dengan CPU sementara. sp=0 → di bawah SP thread pemanggil (atau stack darurat). */
 uint32_t rt_call_guest(uint32_t fn, const uint32_t *args, int nargs, uint32_t sp) {
@@ -592,7 +595,7 @@ void hle_set_current_cpu(CPU *c) { tls_cpu = c; }
 
 /* sceKernelGetTLSAddr(key): pointer slot TLS milik thread berjalan (area 0x400 byte per thread di heap guest) */
 void hlen_sceKernelGetTLSAddr(CPU *c) {
-    pthread_once(&main_once, main_init);
+    ENSURE_MAIN();
     KObj *o = &kobj[tls_tid ? tls_tid : main_tid];
     if (!o->tls_area) { o->tls_area = gheap_memalign(&g_heap, 16, 0x400); memset(MEM + o->tls_area, 0, 0x400); }
     uint32_t key = c->r[0];
@@ -601,7 +604,7 @@ void hlen_sceKernelGetTLSAddr(CPU *c) {
 /* sceKernelGetThreadInfo(thid, info*) — SceKernelThreadInfo 0x80 byte (vita-headers psp2common/kernel/threadmgr.h).
    Hanya kolom yang diketahui runtime yang diisi; prioritas/affinity = nilai saat CreateThread. */
 void hlen_sceKernelGetThreadInfo(CPU *c) {
-    pthread_once(&main_once, main_init);
+    ENSURE_MAIN();
     uint32_t id = c->r[0] ? c->r[0] : uid_of(tls_tid ? tls_tid : main_tid);
     KObj *o = kget(id, K_THREAD); uint32_t p = c->r[1];
     if (!o) { c->r[0] = ERR_UNKNOWN_UID; return; }
@@ -623,7 +626,7 @@ void hlen_sceKernelSendSignal(CPU *c) {
     c->r[0] = 0;
 }
 void hlen_sceKernelWaitSignal(CPU *c) {   /* (unk0, delay_us, timeout*) */
-    pthread_once(&main_once, main_init);
+    ENSURE_MAIN();
     KObj *o = &kobj[tls_tid ? tls_tid : main_tid];
     if (c->r[1]) usleep(c->r[1]);
     struct timespec dl; int hd = 0, to = 0;
@@ -647,7 +650,7 @@ void hlen__sceUlobjMgrStopSupportingUserlevelObject(CPU *c) { c->r[0] = 0; }
 /* TPIDRURO: thread pointer read-only per thread. Isi yang ditulis kernel Vita di sana belum terverifikasi →
    blok guest 0x800 byte bernilai nol per thread (dipakai libc LLE untuk data per-thread). */
 uint32_t rt_tpidruro(CPU *c) {
-    (void)c; pthread_once(&main_once, main_init);
+    (void)c; ENSURE_MAIN();
     KObj *o = &kobj[tls_tid ? tls_tid : main_tid];
     if (!o->tp_area) { o->tp_area = gheap_memalign(&g_heap, 16, 0x800); memset(MEM + o->tp_area, 0, 0x800); }
     return o->tp_area;
