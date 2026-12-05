@@ -48,6 +48,7 @@ static constexpr size_t TextureCacheSize = 1024;
 typedef std::array<uint32_t, 4> TextureGxmDataRepr;
 struct TextureCacheInfo {
     uint64_t hash = 0;
+    uint32_t hashed_swap = ~0u;   // nomor swap saat terakhir di-hash (hanya untuk pengukuran)
     // hash_generation of the texture cache when hash was computed
     uint64_t hashed_generation = 0;
     SceGxmTexture texture;

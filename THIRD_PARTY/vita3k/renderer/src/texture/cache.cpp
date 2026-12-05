@@ -25,7 +25,12 @@
 #include <util/align.h>
 #include <util/log.h>
 
+#ifdef SENRAN_PORT
+#include <senran_perf.h>
+#endif
+
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -818,12 +823,30 @@ void TextureCache::cache_and_bind_texture(const SceGxmTexture &gxm_texture, MemS
         } else if (info->use_hash) {
             info->hashed_generation = hash_generation;
             const uint64_t previous_hash = info->hash;
+#ifdef SENRAN_PORT
+            const bool measure = senran_perf::enabled();
+            const auto hash_began = measure ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+#endif
             if (import_textures || export_textures)
                 info->hash = hash_texture_nostride(gxm_texture, mem);
             else
                 info->hash = hash_texture_data(gxm_texture, info->texture_size, mem) ^ 1;
 
             upload = previous_hash != info->hash;
+#ifdef SENRAN_PORT
+            if (measure) {
+                const uint64_t ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - hash_began).count();
+                const uint32_t swap = senran_perf::swap_total.load(std::memory_order_relaxed);
+                const int groups = info->hashed_swap == swap ? 2 : 1;
+                info->hashed_swap = swap;
+                for (int i = 0; i < groups; i++) {
+                    senran_perf::tex_hash_count[i]++;
+                    senran_perf::tex_hash_bytes[i] += info->texture_size;
+                    senran_perf::tex_hash_ns[i] += ns;
+                    senran_perf::tex_hash_changed[i] += upload ? 1 : 0;
+                }
+            }
+#endif
         } else {
             range_protect_begin = align(gxm_texture.data_addr << 2, mem.host_page_size);
             range_protect_end = align_down((gxm_texture.data_addr << 2) + info->texture_size, mem.host_page_size);

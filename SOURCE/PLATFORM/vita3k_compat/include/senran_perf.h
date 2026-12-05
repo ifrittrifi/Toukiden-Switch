@@ -32,6 +32,9 @@ struct HleTimer {
         last = now;
     }
 };
+// hash ulang tekstur yang sudah ada di tembolok (thread renderer)
+// [0] semua, [1] tekstur yang sudah di-hash pada frame yang sama (bisa dihemat kalau isinya tidak berubah)
+inline std::atomic<uint64_t> tex_hash_count[2], tex_hash_bytes[2], tex_hash_ns[2], tex_hash_changed[2];
 inline std::atomic<uint32_t> swap_total{ 0 };   // jumlah swap sejak mulai (pipeline sinkron selama startup)
 inline std::atomic<uint64_t> draws{ 0 }, skipped{ 0 };
 inline std::atomic<uint64_t> wait_count[WAIT_KINDS], wait_ns[WAIT_KINDS];
@@ -112,6 +115,17 @@ inline void swap_tick() {
         }
         std::snprintf(line + n, sizeof line - n, " total=%.1f\n", hle);
         std::fputs(line, stderr);
+        static uint64_t last_hash[2][4];
+        double hash[2][4];
+        for (int i = 0; i < 2; i++) {
+            const uint64_t total[4] = { tex_hash_count[i].load(), tex_hash_bytes[i].load(), tex_hash_ns[i].load(), tex_hash_changed[i].load() };
+            for (int k = 0; k < 4; k++) {
+                hash[i][k] = double(total[k] - last_hash[i][k]) / 600.0;
+                last_hash[i][k] = total[k];
+            }
+        }
+        std::fprintf(stderr, "[tekstur] hash ulang/frame: %.0f kali %.1f MB %.2f ms berubah=%.2f | di antaranya sudah di-hash di frame sama: %.0f kali %.1f MB %.2f ms berubah=%.2f\n",
+                     hash[0][0], hash[0][1] / 1e6, hash[0][2] / 1e6, hash[0][3], hash[1][0], hash[1][1] / 1e6, hash[1][2] / 1e6, hash[1][3]);
 #ifdef __SWITCH__
         switch_report_threads(static_cast<uint64_t>(sec * 1e9));
 #endif
