@@ -34,7 +34,7 @@ static struct { const char *key; int value, group; const char *note; } config[] 
     { "surface_sync", 0, DISPLAY, "true = salin hasil render ke memori game; hanya untuk resolution bulat" },
     { "zcull", 1, PERFORMANCE, "Vulkan: ZCULL (penolakan depth awal di GPU); false = kembali ke clear depth lewat transfer" },
     { "parallel", 1, PERFORMANCE, "game boleh mendahului renderer satu scene (tumpang tindih CPU dan GPU); matikan bila tampilan salah" },
-    { "scene_stream", 0, PERFORMANCE, "kirim scene ke renderer bertahap tiap 96 draw (renderer mulai lebih awal); matikan bila tampilan salah" },
+    { "scene_stream", 1, PERFORMANCE, "kirim scene ke renderer bertahap tiap 96 draw (renderer mulai lebih awal); matikan bila tampilan salah" },
     { "async_pipeline", 1, PERFORMANCE, "Vulkan: kompilasi pipeline di latar (tanpa tersendat; objek baru bisa telat tampil beberapa frame)" },
     { "perf_report", 1, PERFORMANCE, "Vulkan: log [perf] tiap 600 frame (fps, draw, tunggu fence) + catat lonjakan > 70 ms" },
     { "profil_pc", 0, DIAGNOSTICS, "sampel PC tiap 2 ms ([prof]); memperlambat game, hanya untuk analisis performa" },

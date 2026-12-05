@@ -12,7 +12,7 @@ Belum ada angka dari Switch. Ukur dulu, baru optimalkan.
 ## Optimasi dari SenranEV-Vita (commit 5cb4708), belum diuji di Toukiden
 - Kunci heap malloc/free diputar dulu sebelum tidur lewat kernel.
 - GPU naik dua tingkat (handheld 460,8 MHz).
-- `parallel` (bawaan aktif): game boleh mendahului renderer satu scene. `scene_stream` (bawaan mati): scene dikirim
+- `parallel` (bawaan aktif): game boleh mendahului renderer satu scene. `scene_stream` (bawaan aktif): scene dikirim
   tiap 96 draw. Sempat dihapus, dikembalikan atas permintaan pengguna; belum ada kedipan yang terlihat di proyek ini.
 - Jalur cepat tanpa `pthread_once` di HLE thread.
 - Profiler (`profil_pc=true` di config.ini, dengan rantai pemanggil) memantau `utama`, `FrameStepLoop`, dan thread tanpa nama.
