@@ -173,7 +173,7 @@ static void gpu_step_up(void) {
 }
 
 /* thread yang dipantau beban CPU-nya */
-#define MAX_TRACKED 32
+#define MAX_TRACKED 96   /* game ini membuat lebih dari 32 thread */
 static struct { Handle handle; char name[32]; u64 ticks; } tracked[MAX_TRACKED];
 static unsigned tracked_count = 0;
 static Mutex tracked_lock;
@@ -231,6 +231,8 @@ static Mutex prof_lock;
 static int prof_failed = 0;
 static Thread prof_thread_handle;
 
+static volatile int stall_dumping;   /* penjaga macet sedang membaca thread */
+
 static int prof_wanted(const char *name) {
     return !name[0] || !strcmp(name, "renderer") || !strcmp(name, "utama") || !strcmp(name, "FrameStepLoop");   /* "" = thread game tanpa nama */
 }
@@ -239,6 +241,7 @@ static void prof_sampler(void *arg) {
     (void)arg;
     for (;;) {
         svcSleepThread(2000000ull);
+        if (stall_dumping) continue;
         Handle handles[PROF_THREADS]; char names[PROF_THREADS][32]; int count = 0;
         mutexLock(&tracked_lock);
         for (unsigned i = 0; i < tracked_count && count < PROF_THREADS; i++)
@@ -360,6 +363,85 @@ static void prof_report(void) {
     }
 }
 
+/* ---- penjaga macet (selalu hidup, hanya membaca satu penghitung per detik) ----
+   Bila game tidak mengirim frame baru selama STALL_SECONDS, tulis posisi semua thread ke debug.log sebagai [macet]:
+   beban CPU selama 1 detik dan rantai pemanggil. Alamat mentah ditulis lebih dulu (relatif terhadap switch_setup),
+   baru nama fungsinya, karena pemuatan symbols.txt bisa ikut macet bila kunci heap yang tersangkut. */
+#define STALL_SECONDS 10
+#define STALL_DEPTH 8
+static volatile u32 heartbeat;
+static Thread stall_thread_handle;
+void switch_heartbeat(void) { heartbeat++; }   /* dipanggil tiap frame game (frame_vulkan.cpp) */
+
+static void stall_dump(void) {
+    static Handle handles[MAX_TRACKED];
+    static char names[MAX_TRACKED][32];
+    static u64 before[MAX_TRACKED], chain[MAX_TRACKED][STALL_DEPTH];
+    static unsigned load[MAX_TRACKED];
+    mutexLock(&tracked_lock);
+    const unsigned count = tracked_count;
+    for (unsigned i = 0; i < count; i++) { handles[i] = tracked[i].handle; snprintf(names[i], 32, "%s", tracked[i].name); }
+    mutexUnlock(&tracked_lock);
+    stall_dumping = 1;
+    for (unsigned i = 0; i < count; i++) { before[i] = 0; thread_ticks(handles[i], &before[i]); }
+    svcSleepThread(1000000000ull);
+    for (unsigned i = 0; i < count; i++) {
+        u64 now = 0;
+        load[i] = thread_ticks(handles[i], &now) && now >= before[i] ? (unsigned)(armTicksToNs(now - before[i]) / 10000000ull) : 0;
+        memset(chain[i], 0, sizeof chain[i]);
+        ThreadContext ctx;
+        if (R_FAILED(svcSetThreadActivity(handles[i], ThreadActivity_Paused))) continue;
+        if (R_SUCCEEDED(svcGetThreadContext3(&ctx, handles[i]))) {   /* jangan menulis apa pun selama thread berhenti */
+            chain[i][0] = ctx.pc.x; chain[i][1] = ctx.lr;
+            u64 fp = ctx.fp, sp = ctx.sp;
+            for (int d = 2; d < STALL_DEPTH; d++) {
+                if (fp & 15 || fp < sp || fp - sp > 0x80000) break;
+                chain[i][d] = ((u64 *)fp)[1];
+                const u64 up = ((u64 *)fp)[0];
+                if (up <= fp) break;
+                fp = up;
+            }
+        }
+        svcSetThreadActivity(handles[i], ThreadActivity_Runnable);
+    }
+    stall_dumping = 0;
+    for (unsigned i = 0; i < count; i++) {
+        if (!chain[i][0]) continue;
+        fprintf(stderr, "[macet] %u %s cpu=%u%% alamat", i, names[i][0] ? names[i] : "tanpa-nama", load[i]);
+        for (int d = 0; d < STALL_DEPTH && chain[i][d]; d++) fprintf(stderr, " %llx", (unsigned long long)(chain[i][d] - (u64)(uintptr_t)&switch_setup));
+        fprintf(stderr, "\n");
+    }
+    if (!prof_syms_state) prof_load_symbols();
+    if (prof_syms_state != 1) return;
+    for (unsigned i = 0; i < count; i++) {
+        if (!chain[i][0]) continue;
+        fprintf(stderr, "[macet] %u %s:", i, names[i][0] ? names[i] : "tanpa-nama");
+        for (int d = 0; d < STALL_DEPTH && chain[i][d]; d++) {
+            const int k = prof_find(chain[i][d]);
+            fprintf(stderr, " <- %.60s", k < 0 ? "?" : prof_syms[k].name);
+        }
+        fprintf(stderr, "\n");
+    }
+}
+
+static void stall_watch(void *arg) {
+    (void)arg;
+    u32 last = 0; unsigned quiet = 0, dumps = 0;
+    for (;;) {
+        svcSleepThread(1000000000ull);
+        const u32 now = heartbeat;
+        if (now != last) {
+            if (quiet >= STALL_SECONDS) fprintf(stderr, "[macet] frame jalan lagi setelah %u detik\n", quiet);
+            last = now; quiet = 0;
+            continue;
+        }
+        if (!now || ++quiet != STALL_SECONDS || dumps >= 3) continue;   /* belum ada frame: masih memuat */
+        dumps++;
+        fprintf(stderr, "[macet] tidak ada frame baru selama %u detik (frame terakhir %u)\n", quiet, now);
+        stall_dump();
+    }
+}
+
 /* persen satu inti yang dipakai tiap thread sejak panggilan sebelumnya (yang di bawah 3% tidak ditulis) */
 void switch_report_threads(u64 window_ns) {
     if (!window_ns) return;
@@ -420,6 +502,7 @@ void switch_setup(void) {
     setenv("SENRAN_ASSETS", "romfs:/", 1);
     track_thread("utama");
     load_config();
+    if (R_SUCCEEDED(threadCreate(&stall_thread_handle, stall_watch, NULL, NULL, 0x8000, 0x2C, -2))) threadStart(&stall_thread_handle);
     if (switch_config("profil_pc") && R_SUCCEEDED(threadCreate(&prof_thread_handle, prof_sampler, NULL, NULL, 0x8000, 0x3B, -2))) threadStart(&prof_thread_handle);
     if (switch_config("log_io")) setenv("SENRAN_TRACE_IO", "1", 1);
     if (switch_config("log_net")) setenv("SENRAN_TRACE_NET", "1", 1);

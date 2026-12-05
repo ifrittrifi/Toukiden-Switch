@@ -38,3 +38,10 @@ Perubahan:
 - Perbaikan: phase_shift=6, filter_size=16, linear_interp. Uji host x86_64 (libswresample): inisialisasi
   0,49 -> 0,033 ms; SNR sinus 440/3000/8000 Hz 69/91/91 dB.
 - Perbaikan kecil: getenv("SENRAN_DUMP_WORDS") dipanggil di tiap panggilan HLE, kini sekali saja.
+
+## Hasil uji setelah perbaikan resampler (debug.log 2026-12-05 siang)
+
+- Battle (400-570 draw): 21-29 fps; sebelumnya 11-16 fps pada pertarungan berat. Adegan tidak identik.
+- Thread game tanpa nama tersibuk: 5-28% (sebelumnya 91-97%). Antrean audio kehabisan: 5 (sebelumnya >1200).
+- Belum selesai: freeze sekitar video movie012 (penyebab belum diketahui; log berhenti tanpa pesan) dan
+  bayangan yang memanjang. Ditambahkan penjaga macet: baris [macet] bila 10 detik tanpa frame baru.

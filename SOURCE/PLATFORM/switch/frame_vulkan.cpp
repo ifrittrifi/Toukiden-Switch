@@ -75,7 +75,9 @@ extern "C" void senran_count_command(int kind, uint64_t ns) {
         senran_perf::cmd_ns[kind] += ns;
     }
 }
+extern "C" void switch_heartbeat(void);   // switch_setup.c: penjaga macet
 extern "C" void senran_count_game_frame(void) {
+    switch_heartbeat();
     const uint32_t n = game_frames.fetch_add(1) + 1;
     if (n % 300 == 0)
         std::fprintf(stderr, "[vulkan] frame game %u, %.1f detik sejak aplikasi dibuka\n", n,
