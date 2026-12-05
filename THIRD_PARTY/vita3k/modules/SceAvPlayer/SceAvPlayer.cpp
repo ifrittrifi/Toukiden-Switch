@@ -402,6 +402,11 @@ EXPORT(bool, sceAvPlayerGetVideoData, SceUID player_handle, SceAvPlayerFrameInfo
         return false;
     }
 
+    // Stopped (skipped) or finished: there is no picture. Handing out a buffer here shows it as a green
+    // flash, because a YUV frame that was never decoded into is all zeros.
+    if (player_info->player.video_playing.empty())
+        return false;
+
     Ptr<uint8_t> buffer;
 
     DecoderSize size = player_info->player.get_size();
@@ -421,12 +426,17 @@ EXPORT(bool, sceAvPlayerGetVideoData, SceUID player_handle, SceAvPlayerFrameInfo
             else
                 buffer = get_buffer(player_info, MediaType::VIDEO, emuenv.mem, H264DecoderState::buffer_size(size), false);
         } else {
-            buffer = get_buffer(player_info, MediaType::VIDEO, emuenv.mem, H264DecoderState::buffer_size(size), true);
-
             std::vector<uint8_t> data = player_info->player.receive_video();
+            if (data.empty())
+                return false;
+            // the next queued video may have started, with another size
+            size = player_info->player.get_size();
+            buffer = get_buffer(player_info, MediaType::VIDEO, emuenv.mem, static_cast<uint32_t>(data.size()), true);
             std::memcpy(buffer.get(emuenv.mem), data.data(), data.size());
         }
     } else {
+        if (player_info->video_buffer_ring_index == 0)
+            return false; // nothing decoded yet
         buffer = get_buffer(player_info, MediaType::VIDEO, emuenv.mem, H264DecoderState::buffer_size(size), false);
     }
     // TODO: catch eof error and call
