@@ -1,7 +1,7 @@
 /* switch_input.c — Joy-Con / Pro Controller → tombol Vita (konstanta: vita-headers psp2common/ctrl.h).
    Pemetaan menurut posisi tombol: B Switch (bawah) = CROSS, A (kanan) = CIRCLE, X (atas) = TRIANGLE, Y (kiri) = SQUARE.
-   L = LTRIGGER, R = RTRIGGER, ZL/ZR diatur di config.ini (bawaan ZL = run/lari, ZR = lock/penahan serangan), + = START, - = SELECT.
-   Layar sentuh hanya ditiru untuk lari (pemicu "run") dan demon hand (R3). */
+   L = LTRIGGER, R = RTRIGGER, ZL/ZR diatur di config.ini (bawaan ZL = demon hand, ZR = lock/penahan serangan), + = START, - = SELECT.
+   Layar sentuh hanya ditiru untuk demon hand (pemicu "demon") dan lari (L3). */
 #include <switch.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -9,7 +9,7 @@
 typedef struct { uint32_t buttons; uint8_t lx, ly, rx, ry, touch; } HleInput;   /* sama dengan hle_sys.c */
 extern HleInput hle_input_state;
 unsigned switch_config_trigger(int right);   /* switch_setup.c: config.ini zl= dan zr= */
-int switch_config_r3_demon(void);           /* switch_setup.c: config.ini r3= */
+int switch_config_l3_run(void);             /* switch_setup.c: config.ini l3= */
 
 static uint8_t axis(int v) { int r = 128 + v * 127 / 32767; return (uint8_t)(r < 0 ? 0 : r > 255 ? 255 : r); }
 
@@ -17,6 +17,7 @@ static uint8_t axis(int v) { int r = 128 + v * 127 / 32767; return (uint8_t)(r <
    terakhir ditekan, dan tetap terbaca ditahan sampai pemicu dilepas. Ditekan bersamaan: dipilih satu. */
 #define TRIGGER_LOCK 0x80000000u
 #define TRIGGER_RUN  0x40000000u
+#define TRIGGER_DEMON 0x20000000u
 #define ATTACK_MASK (0x1000u | 0x2000u | 0x8000u)
 static uint32_t apply_triggers(uint32_t b, uint32_t zl, uint32_t zr) {
     static uint32_t latched, before;
@@ -29,7 +30,7 @@ static uint32_t apply_triggers(uint32_t b, uint32_t zl, uint32_t zr) {
     } else
         latched = 0;
     before = attack;
-    return b | ((zl | zr) & ~(TRIGGER_LOCK | TRIGGER_RUN));
+    return b | ((zl | zr) & ~(TRIGGER_LOCK | TRIGGER_RUN | TRIGGER_DEMON));
 }
 
 void switch_input_poll(void) {
@@ -54,7 +55,8 @@ void switch_input_poll(void) {
     hle_input_state.lx = axis(l.x); hle_input_state.ly = axis(-l.y);   /* Vita: bawah = positif */
     hle_input_state.rx = axis(r.x); hle_input_state.ry = axis(-r.y);
     uint8_t touch = ((zl | zr) & TRIGGER_RUN) ? 1 : 0;
-    if ((held & HidNpadButton_StickR) && !(held & HidNpadButton_StickL) && switch_config_r3_demon()) touch |= 2;   /* L3+R3 = rekaman diagnostik */
+    if ((zl | zr) & TRIGGER_DEMON) touch |= 2;
+    if ((held & HidNpadButton_StickL) && !(held & HidNpadButton_StickR) && switch_config_l3_run()) touch |= 1;   /* L3+R3 = rekaman diagnostik */
     hle_input_state.touch = touch;
     pthread_mutex_unlock(&lock);
 }
