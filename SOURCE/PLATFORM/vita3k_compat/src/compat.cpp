@@ -1,6 +1,8 @@
 // compat.cpp — perekat antara modul SceGxm/renderer Vita3K (GPL-2.0) dan runtime rekompilasi Senran.
 // Berisi: MemState di atas MEM + guest heap, KernelState/ThreadState minimal, SceDisplay
 // (logika dari Vita3K display.cpp / SceDisplay.cpp), inisialisasi renderer OpenGL.
+#include <cstring>
+#include <cstdio>
 #include <emuenv/state.h>
 #include <module/module.h>
 #include <display/functions.h>
@@ -280,6 +282,32 @@ extern "C" int compat_gxm_init(void) {
     frame->make_current();   // siapkan frame host
     g_env->renderer->set_app("PCSE00940", "eboot.bin");   // folder cache/log shader
     g_env->renderer->late_init(cfg, io.title_id, mem);
+    {
+        // Muat cache shader dan pipeline dari sesi sebelumnya; tanpa ini semua shader diterjemahkan ulang tiap game
+        // dibuka. Cache dari build lain dibuang karena penerjemah shader bisa sudah berubah.
+        static const char build_stamp[] = __DATE__ " " __TIME__;
+        const fs::path stamp_path = g_env->renderer->shaders_path / "build.txt";
+        char old_stamp[64] = {};
+        if (FILE *f = std::fopen(stamp_path.string().c_str(), "r")) {
+            const size_t got = std::fread(old_stamp, 1, sizeof old_stamp - 1, f);
+            old_stamp[got] = 0;
+            std::fclose(f);
+        }
+        const bool new_build = std::strcmp(old_stamp, build_stamp) != 0;
+        if (new_build) {
+            fs::remove_all(g_env->renderer->shaders_path, ec);
+            LOG_INFO("Cache shader: build baru, dibuat dari awal");
+        } else {
+            const bool loaded = renderer::get_shaders_cache_hashs(*g_env->renderer);
+            LOG_INFO("Cache shader: {} ({} entri)", loaded ? "dimuat" : "belum ada", g_env->renderer->shaders_cache_hashs.size());
+        }
+        // ditulis sesudah pemuatan: pemuatan menghapus folder kalau fitur GPU berbeda
+        fs::create_directories(g_env->renderer->shaders_path, ec);
+        if (FILE *f = std::fopen(stamp_path.string().c_str(), "w")) {
+            std::fputs(build_stamp, f);
+            std::fclose(f);
+        }
+    }
     g_env->renderer->set_screen_filter(cfg.current_config.screen_filter);
     g_env->renderer->set_anisotropic_filtering(cfg.current_config.anisotropic_filtering);
     frame->done_current();

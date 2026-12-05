@@ -43,6 +43,10 @@ bool get_shaders_cache_hashs(State &renderer) {
     size_t size;
     shaders_hashs.read(reinterpret_cast<char *>(&size), sizeof(size));
 
+    // daftar yang terpotong atau rusak diabaikan (jumlah acak bisa membuat game macet saat dibuka)
+    if (!shaders_hashs || size > 100000)
+        return false;
+
     // Check version of cache
     uint32_t versionInFile;
     shaders_hashs.read(reinterpret_cast<char *>(&versionInFile), sizeof(uint32_t));
@@ -137,6 +141,12 @@ static bool load_shader(const fs::path &shader_name, char **destination, std::si
     return true;
 }
 
+// berkas cache bisa terpotong (game ditutup saat menulis): hanya terima SPIR-V yang berawalan benar
+static void drop_invalid_spirv(std::vector<uint32_t> &source) {
+    if (source.size() < 5 || source[0] != 0x07230203u)
+        source.clear();
+}
+
 static Sha256Hash get_shader_hash(const SceGxmProgram &program) {
     const Sha256Hash hash_bytes = sha256(&program, program.size);
     return hash_bytes;
@@ -178,6 +188,7 @@ static shader::GeneratedShader load_shader_generic(shader::Target target, const 
             }
         } else {
             std::vector<uint32_t> source = load_shader_generic<std::vector<uint32_t>>(get_shader_path("spv"));
+            drop_invalid_spirv(source);
             if (!source.empty())
                 return { "", source };
         }
@@ -198,6 +209,9 @@ static shader::GeneratedShader load_shader_generic(shader::Target target, const 
     }
     const auto write_data_with_ext = [&](const std::string &ext, const std::string &data) {
         fs::path out_path;
+        // Vulkan hanya membaca .spv: teks disassembly (vert.spv.txt) tidak perlu ditulis ke SD
+        if (!write_shader_logs && target != shader::Target::GLSLOpenGL)
+            return true;
         if (ext == shader_type_str) {
             out_path = shader_path;
         } else if (!write_shader_logs) {
@@ -220,7 +234,13 @@ static shader::GeneratedShader load_shader_generic(shader::Target target, const 
 
     if (target != shader::Target::GLSLOpenGL) {
         const auto shader_dst_path = get_shader_path("spv");
-        fs_utils::dump_data(shader_dst_path, source.spirv.data(), sizeof(uint32_t) * source.spirv.size());
+        // tulis ke berkas sementara lalu ganti nama, supaya cache tidak pernah setengah jadi
+        fs::path tmp_path = shader_dst_path;
+        tmp_path += ".tmp";
+        if (fs_utils::dump_data(tmp_path, source.spirv.data(), sizeof(uint32_t) * source.spirv.size())) {
+            std::remove(shader_dst_path.string().c_str());
+            std::rename(tmp_path.string().c_str(), shader_dst_path.string().c_str());
+        }
     }
 
     return source;
@@ -253,7 +273,9 @@ std::string pre_load_shader_glsl(const fs::path &shader_path) {
 }
 
 std::vector<uint32_t> pre_load_shader_spirv(const fs::path &shader_path) {
-    return load_shader_generic<std::vector<uint32_t>>(shader_path);
+    std::vector<uint32_t> source = load_shader_generic<std::vector<uint32_t>>(shader_path);
+    drop_invalid_spirv(source);
+    return source;
 }
 
 } // namespace renderer

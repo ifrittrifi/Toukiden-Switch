@@ -92,3 +92,14 @@ Belum diukur di konsol.
 
 Catatan: sampel `svcSleepThread`/`svcWaitProcessWideKeyAtomic` adalah thread yang tidur, bukan CPU terbuang.
 Profiler kini juga mencatat pemanggil fungsi tunggu di thread renderer (svcSendSyncRequest ~22%, asalnya belum diketahui).
+
+## Cache shader tidak pernah dimuat (diperbaiki, belum diuji di konsol)
+
+`renderer::get_shaders_cache_hashs` tidak pernah dipanggil, sehingga `.spv` dan pipeline cache yang disimpan
+tidak pernah dibaca: setiap game dibuka, semua shader diterjemahkan ulang dan ditulis lagi ke SD
+(log: 212 / 105 / 98 kali "Generating vulkan spv shader").
+
+Sekarang cache dimuat saat start. Cache dibuang kalau build berbeda (`build.txt`), `.spv` tanpa awalan SPIR-V
+diabaikan, dan berkas cache ditulis lewat berkas sementara. Yang diharapkan berkurang adalah patah-patah saat
+shader pertama kali muncul, mulai dari sesi kedua; fps stabil tidak berubah.
+Cek di log: `Cache shader: dimuat (N entri)` pada pembukaan kedua.

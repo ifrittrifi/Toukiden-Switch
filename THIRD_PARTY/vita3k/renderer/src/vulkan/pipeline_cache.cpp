@@ -403,7 +403,9 @@ void PipelineCache::save_pipeline_cache(bool background) {
             const std::string pipeline_cache_name = fmt::format("pipeline-cache-vk{}.dat", shader::CURRENT_VERSION);
             const fs::path path = state.shaders_path / pipeline_cache_name;
 
-            std::ofstream pipeline_cache_file(path, std::ios::out | std::ios::binary | std::ios::trunc);
+            // berkas sementara lalu ganti nama: game yang ditutup saat menyimpan tidak meninggalkan cache setengah jadi
+            const std::string tmp_path = path.string() + ".tmp";
+            std::ofstream pipeline_cache_file(tmp_path, std::ios::out | std::ios::binary | std::ios::trunc);
             if (!pipeline_cache_file.is_open())
                 return;
 
@@ -421,7 +423,12 @@ void PipelineCache::save_pipeline_cache(bool background) {
 
             // then save the cache
             pipeline_cache_file.write(reinterpret_cast<const char *>(pipeline_data.data()), pipeline_data.size());
+            const bool written = pipeline_cache_file.good();
             pipeline_cache_file.close();
+            if (!written)
+                return;
+            std::remove(path.string().c_str());
+            std::rename(tmp_path.c_str(), path.string().c_str());
             LOG_INFO("Pipeline cache saved");
         } catch (const std::exception &e) {
             LOG_WARN("Pipeline cache not saved: {}", e.what());
