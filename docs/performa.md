@@ -67,3 +67,9 @@ Log 2b0df4be: tiap laporan pelacak NaN membaca `symbols.txt` dari romfs untuk me
 Catatan untuk bayangan memanjang: uniform `mL2P`, `mW2P`, `mBW2P`, `mP2S`, `mL2` pernah berisi NaN (7FC00000), dikirim lewat `f_814A68C8` (dari `f_814A1790`). Belum terbukti berhubungan dengan bayangan.
 
 Kandidat berikutnya: `XXH3` (hash tekstur) 11-12% sampel thread renderer; `FrameStepLoop` 56-66% CPU dengan pola periksa lalu `sceKernelDelayThread`.
+
+## Spin penunggu vblank (panduan peta CPU/GPU: S1)
+
+`f_8145250C` menunggu `sceDisplayGetVcount` bertambah dengan `sceKernelDelayThread(1)` berulang (lewat `f_81461186`).
+Ini cocok dengan FrameStepLoop 56-66% CPU yang hampir tetap walau beban adegan berubah (log 2b0df4be).
+Jeda di bawah 100 us kini dibulatkan menjadi 100 us. Efek di konsol belum diukur: yang diharapkan CPU FrameStepLoop turun, fps tidak turun.

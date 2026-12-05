@@ -487,8 +487,12 @@ void hlen_sceKernelExitDeleteThread(CPU *c) {                  /* sceKernelExitD
     pthread_exit(NULL);
 }
 void hlen_sceKernelGetThreadId(CPU *c) { c->r[0] = uid_of(tls_tid ? tls_tid : main_tid); }   /* sceKernelGetThreadId */
-void hlen_sceKernelDelayThread(CPU *c) { usleep(c->r[0]); c->r[0] = 0; }                     /* sceKernelDelayThread(us) */
-void hlen_sceKernelDelayThreadCB(CPU *c) { usleep(c->r[0]); c->r[0] = 0; }                     /* sceKernelDelayThreadCB(us) */
+/* Game menunggu vblank dan antrean dengan memanggil jeda 1 us berulang-ulang (f_8145250C). Di Switch jeda sependek itu
+   sama saja dengan berputar: satu inti terpakai tanpa pekerjaan. Jeda paling pendek dibulatkan ke atas. */
+#define DELAY_MIN_US 100u
+static void delay_thread(CPU *c) { usleep(c->r[0] < DELAY_MIN_US ? DELAY_MIN_US : c->r[0]); c->r[0] = 0; }
+void hlen_sceKernelDelayThread(CPU *c) { delay_thread(c); }      /* sceKernelDelayThread(us) */
+void hlen_sceKernelDelayThreadCB(CPU *c) { delay_thread(c); }    /* sceKernelDelayThreadCB(us) */
 void hlen_sceKernelChangeThreadPriority(CPU *c) { (void)c; c->r[0] = 0; }   /* sceKernelChangeThreadPriority: prioritas tidak diemulasi di host */
 void hlen_sceKernelChangeThreadCpuAffinityMask(CPU *c) { (void)c; c->r[0] = 0; }   /* sceKernelChangeThreadCpuAffinityMask: diabaikan di host */
 void hlen_sceKernelGetThreadCurrentPriority(CPU *c) { c->r[0] = 160; }          /* sceKernelGetThreadCurrentPriority: belum diemulasi (nilai default SCE 160 = 0xA0) */
