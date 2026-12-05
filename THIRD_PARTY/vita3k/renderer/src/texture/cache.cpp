@@ -47,6 +47,22 @@
 namespace renderer {
 namespace texture {
 
+#ifdef SENRAN_PORT
+// hash_hemat: tekstur besar yang sudah lama tidak berubah cukup diperiksa tiap 4 frame (bergiliran menurut indeks),
+// bukan di setiap scene. Tekstur yang berubah dalam 30 frame terakhir tetap diperiksa seperti biasa.
+static bool skip_stable_hash(const TextureCacheInfo &info, size_t index) {
+    static const bool on = switch_config("hash_hemat") != 0;
+    if (!on || info.texture_size < 32 * 1024 || info.unchanged_frames < 30)
+        return false;
+    const uint32_t swap = senran_perf::swap_total.load(std::memory_order_relaxed);
+    const uint32_t age = swap - info.hashed_swap;
+    const bool skip = age == 0 || (age < 4 && ((swap + static_cast<uint32_t>(index)) & 3) != 0);
+    if (skip && senran_perf::enabled())
+        senran_perf::tex_hash_skipped++;
+    return skip;
+}
+#endif
+
 static uint64_t hash_data(const void *data, size_t size) {
     return XXH3_64bits(data, size);
 }
@@ -827,6 +843,10 @@ void TextureCache::cache_and_bind_texture(const SceGxmTexture &gxm_texture, MemS
                 info->hash = hash_texture_data(gxm_texture, info->texture_size, mem) ^ 1;
             info->hashed_generation = hash_generation;
         }
+#ifdef SENRAN_PORT
+        info->hashed_swap = senran_perf::swap_total.load(std::memory_order_relaxed);
+        info->unchanged_frames = 0;
+#endif
     } else {
         // Texture is cached.
         index = cached_gxm_texture_index;
@@ -835,6 +855,11 @@ void TextureCache::cache_and_bind_texture(const SceGxmTexture &gxm_texture, MemS
         if (info->use_hash && info->hashed_generation == hash_generation) {
             // already hashed and uploaded since guest memory last changed
             upload = false;
+#ifdef SENRAN_PORT
+        } else if (info->use_hash && skip_stable_hash(*info, index)) {
+            info->hashed_generation = hash_generation;
+            upload = false;
+#endif
         } else if (info->use_hash) {
             info->hashed_generation = hash_generation;
             const uint64_t previous_hash = info->hash;
@@ -849,11 +874,16 @@ void TextureCache::cache_and_bind_texture(const SceGxmTexture &gxm_texture, MemS
 
             upload = previous_hash != info->hash;
 #ifdef SENRAN_PORT
+            const uint32_t swap = senran_perf::swap_total.load(std::memory_order_relaxed);
+            const bool same_frame = info->hashed_swap == swap;
+            info->hashed_swap = swap;
+            if (upload)
+                info->unchanged_frames = 0;
+            else if (!same_frame)
+                info->unchanged_frames++;
             if (measure) {
                 const uint64_t ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - hash_began).count();
-                const uint32_t swap = senran_perf::swap_total.load(std::memory_order_relaxed);
-                const int groups = info->hashed_swap == swap ? 2 : 1;
-                info->hashed_swap = swap;
+                const int groups = same_frame ? 2 : 1;
                 for (int i = 0; i < groups; i++) {
                     senran_perf::tex_hash_count[i]++;
                     senran_perf::tex_hash_bytes[i] += info->texture_size;

@@ -19,6 +19,8 @@
 #include <renderer/texture_cache.h>
 
 #include <algorithm>
+#include <cstdint>
+#include <cstring>
 
 #ifndef SENRAN_PORT
 extern "C" {
@@ -31,21 +33,53 @@ namespace renderer::texture {
 #ifdef SENRAN_PORT
 // Port Senran: pengganti swscale. Konversi BT.601 video range (sama dengan default swscale yang dipakai
 // Vita3K: NV12/YUV420P -> RGB0, SWS_CS_DEFAULT = ITU601, range terbatas 16-235/16-240), interpolasi chroma nearest.
+// 4 piksel sekaligus dengan vektor 128-bit GCC (menjadi NEON di Switch); hasilnya sama persis dengan rumus per piksel
+typedef int32_t yuv_i32x4 __attribute__((vector_size(16)));
+
+static inline uint32_t yuv_pixel(int yy, int u, int v) {
+    const int c = yy - 16, d = u - 128, e = v - 128;
+    const uint32_t r = std::clamp((298 * c + 409 * e + 128) >> 8, 0, 255);
+    const uint32_t g = std::clamp((298 * c - 100 * d - 208 * e + 128) >> 8, 0, 255);
+    const uint32_t b = std::clamp((298 * c + 516 * d + 128) >> 8, 0, 255);
+    // harus buram: game mencampur video dengan alpha sumber, alpha 0 membuatnya tak terlihat
+    return r | (g << 8) | (b << 16) | 0xFF000000u;
+}
+
 void yuv420_texture_to_rgb(YUVConversionCache &cache, uint8_t *dst, const uint8_t *src, uint32_t width, uint32_t height, uint32_t layout_width, uint32_t layout_height, bool is_p3) {
     (void)cache;
     const uint8_t *Y = src;
     const uint8_t *U = src + layout_width * layout_height;
     const uint8_t *V = U + layout_width * layout_height / 4;
     for (uint32_t y = 0; y < height; y++) {
-        for (uint32_t x = 0; x < width; x++) {
-            int yy = Y[y * width + x], u, v;
-            if (is_p3) { u = U[(y / 2) * (width / 2) + x / 2]; v = V[(y / 2) * (width / 2) + x / 2]; }
-            else { const uint8_t *uv = U + (y / 2) * width + (x & ~1u); u = uv[0]; v = uv[1]; }
-            int c = yy - 16, d = u - 128, e = v - 128;
-            int r = (298 * c + 409 * e + 128) >> 8, g = (298 * c - 100 * d - 208 * e + 128) >> 8, bl = (298 * c + 516 * d + 128) >> 8;
-            uint8_t *o = dst + (static_cast<size_t>(y) * width + x) * 4;
-            o[0] = (uint8_t)std::clamp(r, 0, 255); o[1] = (uint8_t)std::clamp(g, 0, 255); o[2] = (uint8_t)std::clamp(bl, 0, 255);
-            o[3] = 255;   // harus buram: game mencampur video dengan alpha sumber, alpha 0 membuatnya tak terlihat
+        const uint8_t *ys = Y + static_cast<size_t>(y) * width;
+        const uint8_t *us = is_p3 ? U + (y / 2) * (width / 2) : U + (y / 2) * width;
+        const uint8_t *vs = is_p3 ? V + (y / 2) * (width / 2) : nullptr;
+        uint8_t *out = dst + static_cast<size_t>(y) * width * 4;
+        uint32_t x = 0;
+        for (; x + 4 <= width; x += 4) {
+            const uint8_t *yp = ys + x;
+            int u0, u1, v0, v1;   // satu pasang chroma untuk tiap dua piksel
+            if (is_p3) {
+                u0 = us[x / 2], u1 = us[x / 2 + 1], v0 = vs[x / 2], v1 = vs[x / 2 + 1];
+            } else {
+                u0 = us[x], v0 = us[x + 1], u1 = us[x + 2], v1 = us[x + 3];
+            }
+            const yuv_i32x4 c = 298 * (yuv_i32x4{ yp[0], yp[1], yp[2], yp[3] } - 16) + 128;
+            const yuv_i32x4 d = yuv_i32x4{ u0, u0, u1, u1 } - 128;
+            const yuv_i32x4 e = yuv_i32x4{ v0, v0, v1, v1 } - 128;
+            yuv_i32x4 r = (c + 409 * e) >> 8, g = (c - 100 * d - 208 * e) >> 8, b = (c + 516 * d) >> 8;
+            const yuv_i32x4 zero = {}, top = zero + 255;
+            r = r < zero ? zero : (r > top ? top : r);
+            g = g < zero ? zero : (g > top ? top : g);
+            b = b < zero ? zero : (b > top ? top : b);
+            const yuv_i32x4 rgba = r | (g << 8) | (b << 16) | static_cast<int32_t>(0xFF000000u);
+            std::memcpy(out + x * 4, &rgba, 16);
+        }
+        for (; x < width; x++) {
+            const int u = is_p3 ? us[x / 2] : us[x & ~1u];
+            const int v = is_p3 ? vs[x / 2] : us[(x & ~1u) + 1];
+            const uint32_t rgba = yuv_pixel(ys[x], u, v);
+            std::memcpy(out + x * 4, &rgba, 4);
         }
     }
 }

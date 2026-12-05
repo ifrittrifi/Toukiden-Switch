@@ -103,3 +103,15 @@ Sekarang cache dimuat saat start. Cache dibuang kalau build berbeda (`build.txt`
 diabaikan, dan berkas cache ditulis lewat berkas sementara. Yang diharapkan berkurang adalah patah-patah saat
 shader pertama kali muncul, mulai dari sesi kedua; fps stabil tidak berubah.
 Cek di log: `Cache shader: dimuat (N entri)` pada pembukaan kedua.
+
+## Log d2147137 (2026-12-06), perubahan belum diuji di Switch
+
+- Patah 130-260 ms tepat di swap kelipatan 600: bersamaan dengan laporan `perf_report`/`profil_pc` ke SD.
+  Untuk bermain, set keduanya `false`.
+- Dengan `perf_report=false`, penghitung swap tidak naik sehingga pipeline async tidak pernah aktif (diperbaiki).
+- Hash ulang 170-240 tekstur (9-14 MB, 4-7 ms) per frame dengan isi hampir tidak pernah berubah; ulangan dalam
+  satu frame hanya 0,13 ms. `hash_hemat` (bawaan aktif): tekstur >= 32 KB yang tidak berubah 30 frame diperiksa
+  tiap 4 frame. Risiko: perubahan isi bisa tampil terlambat sampai 3 frame.
+- Video: konversi YUV ke RGB (sekitar 23% sampel renderer) kini 4 piksel sekaligus; hasil identik di uji host,
+  1,37 -> 0,94 ms per frame di x86 (bukan angka Switch). Video diunggah di sekitar separuh swap, jadi isinya 30 fps.
+- Tembolok tekstur: banyak yang dibuang saat ganti area, hanya 1-2 yang dimuat ulang; batas 1024 dibiarkan.

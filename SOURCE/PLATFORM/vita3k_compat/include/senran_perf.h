@@ -36,6 +36,7 @@ struct HleTimer {
 // [0] semua, [1] tekstur yang sudah di-hash pada frame yang sama (bisa dihemat kalau isinya tidak berubah)
 inline std::atomic<uint64_t> tex_hash_count[2], tex_hash_bytes[2], tex_hash_ns[2], tex_hash_changed[2];
 // tembolok tekstur: unggahan, entri yang dibuang karena penuh, dan tekstur buangan yang diminta lagi
+inline std::atomic<uint64_t> tex_hash_skipped;   // hash ulang yang dilewati hash_hemat
 inline std::atomic<uint64_t> tex_uploads, tex_upload_bytes, tex_upload_ns, tex_evictions, tex_reloads;
 inline std::atomic<uint32_t> swap_total{ 0 };   // jumlah swap sejak mulai (pipeline sinkron selama startup)
 inline std::atomic<uint64_t> draws{ 0 }, skipped{ 0 };
@@ -68,6 +69,8 @@ inline Snap snap() {
 
 // dipanggil sekali per swap layar (thread render)
 inline void swap_tick() {
+    // dihitung juga saat perf_report=false: dipakai pipeline async dan hash_hemat
+    swap_total.fetch_add(1, std::memory_order_relaxed);
     if (!enabled()) return;
     using clk = std::chrono::steady_clock;
     static clk::time_point last{}, win_start{};
@@ -82,7 +85,6 @@ inline void swap_tick() {
     last = now;
     recent[ridx++ & 3] = ms;
     swaps++;
-    swap_total.store(swaps, std::memory_order_relaxed);
     since_spike++;
     if (ms > 70.0 && spikes < 60 && since_spike >= 10) {
         spikes++;
@@ -135,6 +137,10 @@ inline void swap_tick() {
                      (unsigned long long)(tex[3] - last_tex[3]), (unsigned long long)(tex[4] - last_tex[4]));
         for (int i = 0; i < 5; i++)
             last_tex[i] = tex[i];
+        static uint64_t last_skipped;
+        const uint64_t skipped_now = tex_hash_skipped.load();
+        std::fprintf(stderr, "[tekstur] hash dilewati/frame (hash_hemat): %.0f\n", double(skipped_now - last_skipped) / 600.0);
+        last_skipped = skipped_now;
 #ifdef __SWITCH__
         switch_report_threads(static_cast<uint64_t>(sec * 1e9));
 #endif
