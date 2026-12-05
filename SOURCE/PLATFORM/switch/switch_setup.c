@@ -38,7 +38,7 @@ static struct { const char *key; int value, group; const char *note; } config[] 
     { "async_pipeline", 1, PERFORMANCE, "Vulkan: kompilasi pipeline di latar (tanpa tersendat; objek baru bisa telat tampil beberapa frame)" },
     { "perf_report", 1, PERFORMANCE, "Vulkan: log [perf] tiap 600 frame (fps, draw, tunggu fence) + catat lonjakan > 70 ms" },
     { "profil_pc", 0, DIAGNOSTICS, "sampel PC tiap 2 ms ([prof]); memperlambat game, hanya untuk analisis performa" },
-    { "aim_test", 0, DIAGNOSTICS, "tes bidikan senapan tertutup objek: gambar calon bidikan tanpa uji kedalaman (efek lain bisa tampak menembus tembok)" },
+    { "aim_test", 0, DIAGNOSTICS, "tes bidikan senapan tertutup objek: gambar HUD calon bidikan tanpa uji kedalaman" },
     { "log_io", 0, DIAGNOSTICS, "catat pembukaan file (memperlambat loading)" },
     { "log_net", 0, DIAGNOSTICS, "catat panggilan jaringan" },
 };

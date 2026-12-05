@@ -1035,13 +1035,15 @@ vk::Pipeline PipelineCache::compile_pipeline(SceGxmPrimitiveType type, vk::Rende
     // depth and stencil tests are always enabled on the ps vita as there is almost no cost in doing so
     // on a tiled renderer
 #ifdef SENRAN_PORT
-    // Tes sementara "bidikan tertutup objek" (config.ini aim_test=true): kotak bercahaya dengan uji kedalaman
-    // (fragment shader 9c9bacd5c12b24ba) digambar tanpa uji kedalaman. Hapus setelah penyebabnya diketahui.
+    // Tes sementara "bidikan tertutup objek" (config.ini aim_test=true): satu-satunya gambar HUD yang memakai uji
+    // kedalaman (4 kotak, fragment shader HUD cc21f9f5cc146656, LESS_EQUAL tanpa tulis kedalaman) digambar tanpa uji
+    // kedalaman. Calon pertama (9c9bacd5c12b24ba) sudah dicoret. Hapus setelah penyebabnya diketahui.
     static const bool aim_test = switch_config("aim_test") != 0;
     const bool aim_test_hit = aim_test && !maskupdate && record.front_depth_write_mode != SCE_GXM_DEPTH_WRITE_ENABLED
-        && hex_string(fragment_program.hash).compare(0, 16, "9c9bacd5c12b24ba") == 0;
+        && record.front_depth_func == SCE_GXM_DEPTH_FUNC_LESS_EQUAL
+        && hex_string(fragment_program.hash).compare(0, 16, "cc21f9f5cc146656") == 0;
     if (aim_test_hit)
-        LOG_INFO("aim_test: uji kedalaman dimatikan untuk satu pipeline fragment 9c9bacd5c12b24ba");
+        LOG_INFO("aim_test: uji kedalaman dimatikan untuk satu pipeline HUD cc21f9f5cc146656");
 #endif
     vk::PipelineDepthStencilStateCreateInfo ds_info{
         .depthTestEnable = !maskupdate,
