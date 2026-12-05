@@ -49,3 +49,9 @@ Perubahan:
 Log kedua (2c859627): freeze berupa layar yang tetap mengirim frame (30 fps, 6 draw) sesudah thread pemuatan
 stage dibuat; CFileReadThread berhenti memakai CPU sejak swap#2400 (di tiga log lain selalu aktif). Dugaan:
 thread pembaca file tersangkut. Penjaga macet kini juga bisa dipicu dengan menahan L3+R3 selama 3 detik.
+
+## Macet: sinyal lwcond hilang
+
+`sceKernelWaitLwCond` melepas lwmutex sebelum mendaftar sebagai penunggu, sehingga sinyal yang datang di celah itu hilang.
+Uji tekan di host (antrean kerja, 3 pekerja): kode lama macet setelah 16-5353 pekerjaan, kode baru menyelesaikan 200000.
+Gejala di konsol (log 14df3e28): thread utama menunggu event flag di `f_8151AE10`. Bahwa bug ini penyebabnya belum terbukti di konsol.

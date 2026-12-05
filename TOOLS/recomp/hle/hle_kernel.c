@@ -33,6 +33,7 @@ typedef struct KObj {
     uint32_t bits; int cancel_gen;
     /* lwcond */
     uint32_t lwmutex_work; uint64_t signal_gen; int waiters;
+    int lw_pending;            /* sinyal lwcond yang belum diambil penunggu */
     /* semaphore (count = nilai sekarang), cond (cond_mutex = UID mutex), message pipe (cincin byte) */
     int sem_max, deleted; uint32_t cond_mutex;
     uint8_t *pipe; uint32_t pipe_cap, pipe_head, pipe_used;
@@ -194,15 +195,20 @@ void hlen_sceKernelWaitLwCond(CPU *c) {  /* sceKernelWaitLwCond(work, timeout) â
     KObj *o = lw_get(c->r[0], K_LWCOND); if (!o) { c->r[0] = ERR_UNKNOWN_UID; return; }
     KObj *mx = lw_get(o->lwmutex_work, K_LWMUTEX); if (!mx) { c->r[0] = ERR_UNKNOWN_UID; return; }
     uint32_t ptmo = c->r[1];
+    struct timespec dl; int hd = 0, to = 0;
+    /* Daftar sebagai penunggu SEBELUM lwmutex dilepas. Kalau urutannya terbalik, thread lain bisa mengambil mutex
+       lalu memberi sinyal saat penunggu belum terdaftar: sinyal hilang dan pekerjaan tidak pernah dikerjakan. */
+    pthread_mutex_lock(&o->m);
+    const uint64_t gen = o->signal_gen; o->waiters++;
     pthread_mutex_lock(&mx->m);
     int saved = mx->count;
     mx->owned = 0; mx->count = 0; pthread_cond_broadcast(&mx->cv);
     pthread_mutex_unlock(&mx->m);
-    struct timespec dl; int hd = 0, to = 0;
-    pthread_mutex_lock(&o->m);
-    uint64_t gen = o->signal_gen; o->waiters++;
-    while (o->signal_gen == gen && !to) to = timed_wait(o, ptmo, &dl, &hd);
+    /* satu sinyal hanya boleh diambil penunggu yang sudah ada saat sinyal diberikan */
+    while (!(o->lw_pending > 0 && o->signal_gen != gen) && !to) to = timed_wait(o, ptmo, &dl, &hd);
+    if (o->lw_pending > 0 && o->signal_gen != gen) { o->lw_pending--; to = 0; }
     o->waiters--;
+    if (o->lw_pending > o->waiters) o->lw_pending = o->waiters;
     write_remaining(ptmo, &dl, hd);
     pthread_mutex_unlock(&o->m);
     mtx_lock(mx, saved ? saved : 1, 0, 0);
@@ -210,12 +216,12 @@ void hlen_sceKernelWaitLwCond(CPU *c) {  /* sceKernelWaitLwCond(work, timeout) â
 }
 void hlen_sceKernelSignalLwCond(CPU *c) {  /* sceKernelSignalLwCond */
     KObj *o = lw_get(c->r[0], K_LWCOND); if (!o) { c->r[0] = ERR_UNKNOWN_UID; return; }
-    pthread_mutex_lock(&o->m); if (o->waiters) { o->signal_gen++; pthread_cond_signal(&o->cv); } pthread_mutex_unlock(&o->m);
+    pthread_mutex_lock(&o->m); if (o->waiters > o->lw_pending) { o->lw_pending++; o->signal_gen++; pthread_cond_broadcast(&o->cv); } pthread_mutex_unlock(&o->m);
     c->r[0] = 0;
 }
 void hlen_sceKernelSignalLwCondAll(CPU *c) {  /* sceKernelSignalLwCondAll */
     KObj *o = lw_get(c->r[0], K_LWCOND); if (!o) { c->r[0] = ERR_UNKNOWN_UID; return; }
-    pthread_mutex_lock(&o->m); o->signal_gen++; pthread_cond_broadcast(&o->cv); pthread_mutex_unlock(&o->m);
+    pthread_mutex_lock(&o->m); o->lw_pending = o->waiters; o->signal_gen++; pthread_cond_broadcast(&o->cv); pthread_mutex_unlock(&o->m);
     c->r[0] = 0;
 }
 
