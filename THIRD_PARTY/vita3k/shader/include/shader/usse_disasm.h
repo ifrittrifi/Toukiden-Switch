@@ -43,6 +43,13 @@ std::string swizzle_to_str(Swizzle<s> swizz, const Imm4 write_mask);
 
 } // namespace shader::usse::disasm
 
+#if defined(SENRAN_PORT) && defined(__SWITCH__)
+// Teks disassembly tidak pernah dipakai di Switch: jangan diformat per instruksi. Hitungannya tetap dipakai penerjemah.
+#define LOG_DISASM(fmt_str, ...) \
+    {                            \
+        ++shader::usse::disasm::disasm_count; \
+    }
+#else
 // TODO: make LOG_RAW
 #define LOG_DISASM(fmt_str, ...)                                         \
     {                                                                    \
@@ -52,3 +59,4 @@ std::string swizzle_to_str(Swizzle<s> swizz, const Imm4 write_mask);
         if (shader::usse::disasm::disasm_storage)                        \
             *shader::usse::disasm::disasm_storage << fmt_disasm << '\n'; \
     }
+#endif
