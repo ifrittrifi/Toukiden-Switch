@@ -1063,10 +1063,6 @@ struct SceGxmContext {
         last_precomputed = false;
     }
 
-#if defined(SENRAN_PORT) && defined(__SWITCH__)
-    unsigned senran_draws = 0;   // draw sejak perintah scene ini terakhir dikirim ke renderer
-#endif
-
     void free_command_list(SceGxmCommandList *command_list) {
         assert(command_list->list);
 
@@ -1238,88 +1234,6 @@ struct SceGxmContext {
 // the size of the context on a PS Vita is 2048 bytes
 // the +4 is for alignment reasons
 static_assert(sizeof(SceGxmContext) + 4 <= 2048);
-
-#if defined(SENRAN_PORT) && defined(__SWITCH__)
-// Mode paralel (config paralel=true): game boleh mendahului renderer satu scene. Renderer membaca data vertex dan
-// uniform lewat pointer guest, sama seperti GPU Vita, jadi game sendiri yang menjaga datanya lewat notifikasi dan
-// sync object. Pengecualiannya ring uniform bawaan, yang di libgxm asli menunggu GPU: posisinya dihitung di sini.
-namespace {
-struct SenranRing {
-    uint64_t wraps = 0;          // berapa kali kembali ke awal ring
-    uint64_t pending_start = 0;  // posisi mutlak awal scene yang mungkin belum selesai dibaca renderer
-    uint64_t last_end = 0;       // posisi mutlak akhir scene terakhir
-};
-struct SenranPipeline {
-    std::mutex lock;
-    int status = 0;
-    bool pending = false;
-    unsigned ring_waits = 0;
-    SenranRing vertex, fragment;
-} senran_pipeline;
-
-bool senran_parallel() {
-    static const bool enabled = switch_config("parallel") != 0;
-    return enabled;
-}
-
-// Scene besar (600+ draw) tadinya baru dikirim ke renderer saat sceGxmEndScene, jadi renderer menganggur selama game menyusun
-// scene lalu game menunggu renderer: waktu frame = waktu game + waktu renderer. Dengan pengiriman bertahap renderer mulai
-// menggambar draw awal sementara game masih menyusun sisanya (keduanya jalan bersamaan).
-constexpr unsigned SENRAN_STREAM_DRAWS = 96;
-bool senran_stream_scene() {
-    static const bool enabled = switch_config("parallel") != 0 && switch_config("scene_stream") != 0;
-    return enabled;
-}
-
-// pemanggil memegang senran_pipeline.lock
-void senran_wait_pending_locked(EmuEnvState &emuenv, const SceUID thread_id) {
-    if (!senran_pipeline.pending)
-        return;
-    const ThreadState::HostWait waiting(*emuenv.kernel.get_thread(thread_id));
-    renderer::wait_for_status(*emuenv.renderer, &senran_pipeline.status, renderer::CommandErrorCodePending, false);
-    senran_pipeline.pending = false;
-}
-
-// dipanggil sebelum game melepas sesuatu yang mungkin masih dibaca renderer
-void senran_wait_pending(EmuEnvState &emuenv, const SceUID thread_id) {
-    if (!senran_parallel())
-        return;
-    const std::lock_guard<std::mutex> guard(senran_pipeline.lock);
-    senran_wait_pending_locked(emuenv, thread_id);
-}
-
-// next_used = akhir reservasi baru di dalam ring (> ring_size berarti kembali ke awal)
-void senran_ring_reserve(EmuEnvState &emuenv, const SceUID thread_id, SenranRing &ring, const size_t next_used, const size_t size, const size_t ring_size) {
-    if (!senran_parallel())
-        return;
-    const std::lock_guard<std::mutex> guard(senran_pipeline.lock);
-    uint64_t end = ring.wraps * ring_size + next_used;
-    if (next_used > ring_size) {
-        ring.wraps++;
-        end = ring.wraps * ring_size + size;
-    }
-    if (senran_pipeline.pending && end - ring.pending_start > ring_size) {
-        const unsigned n = ++senran_pipeline.ring_waits;
-        if (n <= 5 || n % 500 == 0)
-            std::fprintf(stderr, "[parallel] ring uniform penuh, menunggu renderer (%u kali)\n", n);
-        senran_wait_pending_locked(emuenv, thread_id);
-    }
-}
-
-void senran_end_scene_parallel(EmuEnvState &emuenv, const SceUID thread_id, SceGxmContext *context) {
-    const std::lock_guard<std::mutex> guard(senran_pipeline.lock);
-    senran_wait_pending_locked(emuenv, thread_id);   // scene sebelumnya
-    const auto advance = [](SenranRing &ring, const size_t used, const size_t ring_size) {
-        ring.pending_start = ring.last_end;
-        ring.last_end = ring.wraps * ring_size + used;
-    };
-    advance(senran_pipeline.vertex, context->state.vertex_ring_buffer_used, context->state.vertex_ring_buffer_size);
-    advance(senran_pipeline.fragment, context->state.fragment_ring_buffer_used, context->state.fragment_ring_buffer_size);
-    renderer::send_fence(*emuenv.renderer, context->renderer.get(), &senran_pipeline.status);
-    senran_pipeline.pending = true;
-}
-} // namespace
-#endif
 
 static void destroy_pending_immediate_commands(SceGxmContext *context) {
     renderer::Command *cmd = context->renderer->command_list.first;
@@ -2450,9 +2364,6 @@ EXPORT(void, sceGxmDepthStencilSurfaceSetForceStoreMode, SceGxmDepthStencilSurfa
 
 EXPORT(int, sceGxmDestroyContext, Ptr<SceGxmContext> context) {
     TRACY_FUNC(sceGxmDestroyContext, context);
-#if defined(SENRAN_PORT) && defined(__SWITCH__)
-    senran_wait_pending(emuenv, thread_id);
-#endif
     return destroy_gxm_context(emuenv, context, false);
 }
 
@@ -2757,14 +2668,6 @@ static int gxmDrawElementGeneral(EmuEnvState &emuenv, const char *export_name, c
         context->was_frag_default_uniform_reserved = false;
     }
 
-#if defined(SENRAN_PORT) && defined(__SWITCH__)
-    // posisi ring sudah maju melewati draw ini: aman mengirim semua perintah sampai di sini
-    if (context->state.type == SCE_GXM_CONTEXT_TYPE_IMMEDIATE && senran_stream_scene() && ++context->senran_draws >= SENRAN_STREAM_DRAWS) {
-        context->senran_draws = 0;
-        renderer::submit_command_list(*emuenv.renderer, context->renderer.get(), context->renderer->command_list);
-        renderer::reset_command_list(context->renderer->command_list);
-    }
-#endif
 
     return 0;
 }
@@ -2979,9 +2882,6 @@ EXPORT(int, sceGxmEndScene, SceGxmContext *context, SceGxmNotification *vertexNo
     // Submit our command list
     renderer::submit_command_list(*emuenv.renderer, context->renderer.get(), context->renderer->command_list);
     renderer::reset_command_list(context->renderer->command_list);
-#if defined(SENRAN_PORT) && defined(__SWITCH__)
-    context->senran_draws = 0;
-#endif
 
 #if defined(SENRAN_PORT) && defined(__SWITCH__)
     // Thread renderer membaca data vertex dan uniform lewat pointer guest saat memproses perintah. Ring buffer
@@ -2989,9 +2889,7 @@ EXPORT(int, sceGxmEndScene, SceGxmContext *context, SceGxmNotification *vertexNo
     // Tunggu sampai semua perintah scene ini diproses sebelum game lanjut.
     if (senran_graphics_mode() == 0) {
         const auto began = std::chrono::steady_clock::now();
-        if (senran_parallel() && context->state.type == SCE_GXM_CONTEXT_TYPE_IMMEDIATE) {
-            senran_end_scene_parallel(emuenv, thread_id, context);
-        } else {
+        {
             const ThreadState::HostWait waiting(*emuenv.kernel.get_thread(thread_id));
             renderer::finish(*emuenv.renderer, context->renderer.get());
         }
@@ -4016,7 +3914,6 @@ EXPORT(int, sceGxmReserveFragmentDefaultUniformBuffer, SceGxmContext *context, P
 
 #if defined(SENRAN_PORT) && defined(__SWITCH__)
     if (context->state.type == SCE_GXM_CONTEXT_TYPE_IMMEDIATE)
-        senran_ring_reserve(emuenv, thread_id, senran_pipeline.fragment, next_used, size, context->state.fragment_ring_buffer_size);
 #endif
 
     if (next_used > context->state.fragment_ring_buffer_size) {
@@ -4066,7 +3963,6 @@ EXPORT(int, sceGxmReserveVertexDefaultUniformBuffer, SceGxmContext *context, Ptr
 
 #if defined(SENRAN_PORT) && defined(__SWITCH__)
     if (context->state.type == SCE_GXM_CONTEXT_TYPE_IMMEDIATE)
-        senran_ring_reserve(emuenv, thread_id, senran_pipeline.vertex, next_used, size, context->state.vertex_ring_buffer_size);
 #endif
 
     if (next_used > context->state.vertex_ring_buffer_size) {
@@ -5214,9 +5110,6 @@ EXPORT(int, sceGxmShaderPatcherReleaseFragmentProgram, SceGxmShaderPatcher *shad
     SceGxmFragmentProgram *const fp = fragmentProgram.get(emuenv.mem);
     --fp->reference_count;
     if (fp->reference_count == 0) {
-#if defined(SENRAN_PORT) && defined(__SWITCH__)
-        senran_wait_pending(emuenv, thread_id);
-#endif
         while (fp->compile_threads_on.load(std::memory_order_acquire) > 0)
             std::this_thread::yield();
 
@@ -5240,9 +5133,6 @@ EXPORT(int, sceGxmShaderPatcherReleaseVertexProgram, SceGxmShaderPatcher *shader
     SceGxmVertexProgram *const vp = vertexProgram.get(emuenv.mem);
     --vp->reference_count;
     if (vp->reference_count == 0) {
-#if defined(SENRAN_PORT) && defined(__SWITCH__)
-        senran_wait_pending(emuenv, thread_id);
-#endif
         while (vp->compile_threads_on.load(std::memory_order_acquire) > 0)
             std::this_thread::yield();
 
@@ -5274,9 +5164,6 @@ EXPORT(int, sceGxmShaderPatcherSetUserData, SceGxmShaderPatcher *shaderPatcher, 
 
 EXPORT(int, sceGxmShaderPatcherUnregisterProgram, SceGxmShaderPatcher *shaderPatcher, SceGxmShaderPatcherId programId) {
     TRACY_FUNC(sceGxmShaderPatcherUnregisterProgram, shaderPatcher, programId);
-#if defined(SENRAN_PORT) && defined(__SWITCH__)
-    senran_wait_pending(emuenv, thread_id);
-#endif
     if (!shaderPatcher || !programId)
         return RET_ERROR(SCE_GXM_ERROR_INVALID_POINTER);
 
@@ -5324,9 +5211,6 @@ EXPORT(int, sceGxmSyncObjectDestroy, Ptr<SceGxmSyncObject> syncObject) {
 
 EXPORT(int, sceGxmTerminate) {
     TRACY_FUNC(sceGxmTerminate);
-#if defined(SENRAN_PORT) && defined(__SWITCH__)
-    senran_wait_pending(emuenv, thread_id);
-#endif
     {
         const std::lock_guard<std::mutex> add_guard(emuenv.gxm.display_queue_add_mutex);
         emuenv.gxm.display_queue_closed = true;
@@ -6120,9 +6004,6 @@ EXPORT(int, sceGxmUnmapFragmentUsseMemory, void *base) {
 
 EXPORT(int, sceGxmUnmapMemory, Ptr<void> base) {
     TRACY_FUNC(sceGxmUnmapMemory, base);
-#if defined(SENRAN_PORT) && defined(__SWITCH__)
-    senran_wait_pending(emuenv, thread_id);
-#endif
     if (!base) {
         return RET_ERROR(SCE_GXM_ERROR_INVALID_POINTER);
     }

@@ -12,6 +12,6 @@ Belum ada angka dari Switch. Ukur dulu, baru optimalkan.
 ## Optimasi dari SenranEV-Vita (commit 5cb4708), belum diuji di Toukiden
 - Kunci heap malloc/free diputar dulu sebelum tidur lewat kernel.
 - GPU naik dua tingkat (handheld 460,8 MHz).
-- `scene_stream=true`: scene dikirim ke renderer tiap 96 draw (butuh `parallel=true`).
+- `parallel` dan `scene_stream` dihapus (permintaan pengguna: layar berkedip).
 - Jalur cepat tanpa `pthread_once` di HLE thread.
 - Profiler (`profil.txt`) kini juga memantau `utama`, `FrameStepLoop`, dan thread tanpa nama.
