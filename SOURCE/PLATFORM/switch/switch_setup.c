@@ -365,8 +365,9 @@ static void prof_report(void) {
 
 /* ---- penjaga macet (selalu hidup, hanya membaca satu penghitung per detik) ----
    Bila game tidak mengirim frame baru selama STALL_SECONDS, tulis posisi semua thread ke debug.log sebagai [macet]:
-   beban CPU selama 1 detik dan rantai pemanggil. Alamat mentah ditulis lebih dulu (relatif terhadap switch_setup),
-   baru nama fungsinya, karena pemuatan symbols.txt bisa ikut macet bila kunci heap yang tersangkut. */
+   beban CPU selama 1 detik dan rantai pemanggil. Layar yang macet tetapi masih mengirim
+   frame (mis. loading tidak selesai) tidak terdeteksi otomatis: tahan L3 + R3 (klik kedua stik) 3 detik.
+   Alamat mentah ditulis lebih dulu (relatif terhadap switch_setup), baru nama fungsinya, karena pemuatan symbols.txt bisa ikut macet bila kunci heap yang tersangkut. */
 #define STALL_SECONDS 10
 #define STALL_DEPTH 8
 static volatile u32 heartbeat;
@@ -406,7 +407,7 @@ static void stall_dump(void) {
     }
     stall_dumping = 0;
     for (unsigned i = 0; i < count; i++) {
-        if (!chain[i][0]) continue;
+        if (!chain[i][0]) { fprintf(stderr, "[macet] %u %s tidak bisa dibaca (sudah selesai?)\n", i, names[i][0] ? names[i] : "tanpa-nama"); continue; }
         fprintf(stderr, "[macet] %u %s cpu=%u%% alamat", i, names[i][0] ? names[i] : "tanpa-nama", load[i]);
         for (int d = 0; d < STALL_DEPTH && chain[i][d]; d++) fprintf(stderr, " %llx", (unsigned long long)(chain[i][d] - (u64)(uintptr_t)&switch_setup));
         fprintf(stderr, "\n");
@@ -426,9 +427,22 @@ static void stall_dump(void) {
 
 static void stall_watch(void *arg) {
     (void)arg;
-    u32 last = 0; unsigned quiet = 0, dumps = 0;
+    u32 last = 0; unsigned quiet = 0, dumps = 0, held = 0;
+    PadState pad;
+    int pad_ready = 0;
     for (;;) {
         svcSleepThread(1000000000ull);
+        if (heartbeat) {   /* kombinasi tombol dibaca setelah game jalan (pad sudah disiapkan switch_input.c) */
+            if (!pad_ready) { padInitializeDefault(&pad); pad_ready = 1; }
+            padUpdate(&pad);
+            const u64 both = HidNpadButton_StickL | HidNpadButton_StickR;
+            held = (padGetButtons(&pad) & both) == both ? held + 1 : 0;
+            if (held == 3) {
+                fprintf(stderr, "[macet] diminta lewat L3+R3 (frame terakhir %u)\n", heartbeat);
+                stall_dump();
+                fprintf(stderr, "[macet] selesai\n");
+            }
+        }
         const u32 now = heartbeat;
         if (now != last) {
             if (quiet >= STALL_SECONDS) fprintf(stderr, "[macet] frame jalan lagi setelah %u detik\n", quiet);

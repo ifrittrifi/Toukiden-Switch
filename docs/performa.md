@@ -45,3 +45,7 @@ Perubahan:
 - Thread game tanpa nama tersibuk: 5-28% (sebelumnya 91-97%). Antrean audio kehabisan: 5 (sebelumnya >1200).
 - Belum selesai: freeze sekitar video movie012 (penyebab belum diketahui; log berhenti tanpa pesan) dan
   bayangan yang memanjang. Ditambahkan penjaga macet: baris [macet] bila 10 detik tanpa frame baru.
+
+Log kedua (2c859627): freeze berupa layar yang tetap mengirim frame (30 fps, 6 draw) sesudah thread pemuatan
+stage dibuat; CFileReadThread berhenti memakai CPU sejak swap#2400 (di tiga log lain selalu aktif). Dugaan:
+thread pembaca file tersangkut. Penjaga macet kini juga bisa dipicu dengan menahan L3+R3 selama 3 detik.
