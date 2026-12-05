@@ -4444,26 +4444,6 @@ static void convert_uniform_data(std::vector<std::uint8_t> &converted_data, cons
     }
 }
 
-#if defined(SENRAN_PORT) && defined(__SWITCH__)
-extern "C" void switch_log_backtrace(void);   // switch_crash.c
-// Pelacak NaN: catat fungsi guest yang pertama kali mengirim uniform berisi NaN (maksimal 12 kali).
-static void trace_nan_uniform(const SceGxmProgramParameter *parameter, uint32_t componentCount, const float *sourceData) {
-    static std::atomic<int> reports{ 0 };
-    for (uint32_t i = 0; i < componentCount; i++) {
-        uint32_t bits;
-        std::memcpy(&bits, sourceData + i, sizeof bits);
-        if ((bits & 0x7fffffffu) <= 0x7f800000u)
-            continue;
-        if (reports.fetch_add(1) < 12) {
-            std::fprintf(stderr, "[nan] sceGxmSetUniformDataF %s: komponen %u dari %u = %08x\n",
-                gxp::parameter_name(*parameter).c_str(), i, componentCount, bits);
-            switch_log_backtrace();
-        }
-        return;
-    }
-}
-#endif
-
 EXPORT(int, sceGxmSetUniformDataF, void *uniformBuffer, const SceGxmProgramParameter *parameter, uint32_t componentOffset, uint32_t componentCount, const float *sourceData) {
     TRACY_FUNC(sceGxmSetUniformDataF, uniformBuffer, parameter, componentOffset, componentCount, sourceData);
     assert(parameter);
@@ -4473,10 +4453,6 @@ EXPORT(int, sceGxmSetUniformDataF, void *uniformBuffer, const SceGxmProgramParam
 
     if (parameter->category != SceGxmParameterCategory::SCE_GXM_PARAMETER_CATEGORY_UNIFORM)
         return RET_ERROR(SCE_GXM_ERROR_INVALID_VALUE);
-
-#if defined(SENRAN_PORT) && defined(__SWITCH__)
-    trace_nan_uniform(parameter, componentCount, sourceData);
-#endif
 
     size_t size = 0;
     size_t offset = 0;

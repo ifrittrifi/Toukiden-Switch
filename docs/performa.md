@@ -60,3 +60,10 @@ Gejala di konsol (log 14df3e28): thread utama menunggu event flag di `f_8151AE10
 
 Log 14df3e28: FrameStepLoop memakai CPU 57% saat battle tetapi tidak ada baris `[prof] FrameStepLoop`, karena thread tanpa nama mengisi 10 jatah sampel lebih dulu. Thread bernama kini didahulukan.
 Pembatas lain yang terlihat: thread utama menunggu renderer di akhir tiap scene (sengaja, mode paralel dihapus karena layar berkedip).
+
+## Pelacak NaN dihapus (macet 14 detik)
+
+Log 2b0df4be: tiap laporan pelacak NaN membaca `symbols.txt` dari romfs untuk menulis jejak panggilan; 12 laporan beruntun menghentikan game 14 detik di sekitar frame 12000. Pelacak dihapus.
+Catatan untuk bayangan memanjang: uniform `mL2P`, `mW2P`, `mBW2P`, `mP2S`, `mL2` pernah berisi NaN (7FC00000), dikirim lewat `f_814A68C8` (dari `f_814A1790`). Belum terbukti berhubungan dengan bayangan.
+
+Kandidat berikutnya: `XXH3` (hash tekstur) 11-12% sampel thread renderer; `FrameStepLoop` 56-66% CPU dengan pola periksa lalu `sceKernelDelayThread`.
