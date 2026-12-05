@@ -33,6 +33,8 @@ static struct { const char *key; int value, group; const char *note; } config[] 
     { "fps_counter", 1, DISPLAY, "true = tampilkan FPS di kiri atas (angka hijau, kotak hitam)" },
     { "surface_sync", 0, DISPLAY, "true = salin hasil render ke memori game; hanya untuk resolution bulat" },
     { "zcull", 1, PERFORMANCE, "Vulkan: ZCULL (penolakan depth awal di GPU); false = kembali ke clear depth lewat transfer" },
+    { "parallel", 1, PERFORMANCE, "game boleh mendahului renderer satu scene (tumpang tindih CPU dan GPU); matikan bila tampilan salah" },
+    { "scene_stream", 0, PERFORMANCE, "kirim scene ke renderer bertahap tiap 96 draw (renderer mulai lebih awal); matikan bila tampilan salah" },
     { "async_pipeline", 1, PERFORMANCE, "Vulkan: kompilasi pipeline di latar (tanpa tersendat; objek baru bisa telat tampil beberapa frame)" },
     { "perf_report", 1, PERFORMANCE, "Vulkan: log [perf] tiap 600 frame (fps, draw, tunggu fence) + catat lonjakan > 70 ms" },
     { "profil_pc", 0, DIAGNOSTICS, "sampel PC tiap 2 ms ([prof]); memperlambat game, hanya untuk analisis performa" },
@@ -94,12 +96,11 @@ static void load_config(void) {
         while (fgets(line, sizeof line, f)) {
             if (sscanf(line, " %63[a-z_] = %15[A-Za-z0-9.,]", key, text) != 2) continue;
             /* nama lama: nilainya dipakai, lalu berkas ditulis ulang dengan nama baru (karena kunci baru belum ada) */
-            static const char *const renamed[][2] = { { "resolusi", "resolution" }, { "sinkron_surface", "surface_sync" } };
+            static const char *const renamed[][2] = { { "resolusi", "resolution" }, { "sinkron_surface", "surface_sync" }, { "paralel", "parallel" } };
             for (unsigned i = 0; i < sizeof renamed / sizeof renamed[0]; i++)
                 if (!strcmp(key, renamed[i][0])) { strcpy(key, renamed[i][1]); break; }
             /* opsi yang sudah dihapus: berkas ditulis ulang supaya barisnya hilang */
-            if (!strcmp(key, "screen_prediction") || !strcmp(key, "prediksi_layar") || !strcmp(key, "parallel")
-                || !strcmp(key, "paralel") || !strcmp(key, "scene_stream")) { old_format = 1; continue; }
+            if (!strcmp(key, "screen_prediction") || !strcmp(key, "prediksi_layar")) { old_format = 1; continue; }
             if (!strcmp(key, "zl") || !strcmp(key, "zr")) {
                 const int side = key[1] == 'r';
                 unsigned i = 0;

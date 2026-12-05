@@ -12,7 +12,8 @@ Belum ada angka dari Switch. Ukur dulu, baru optimalkan.
 ## Optimasi dari SenranEV-Vita (commit 5cb4708), belum diuji di Toukiden
 - Kunci heap malloc/free diputar dulu sebelum tidur lewat kernel.
 - GPU naik dua tingkat (handheld 460,8 MHz).
-- `parallel` dan `scene_stream` dihapus (permintaan pengguna: layar berkedip).
+- `parallel` (bawaan aktif): game boleh mendahului renderer satu scene. `scene_stream` (bawaan mati): scene dikirim
+  tiap 96 draw. Sempat dihapus, dikembalikan atas permintaan pengguna; belum ada kedipan yang terlihat di proyek ini.
 - Jalur cepat tanpa `pthread_once` di HLE thread.
 - Profiler (`profil_pc=true` di config.ini, dengan rantai pemanggil) memantau `utama`, `FrameStepLoop`, dan thread tanpa nama.
 
@@ -59,7 +60,7 @@ Gejala di konsol (log 14df3e28): thread utama menunggu event flag di `f_8151AE10
 ## Profiler: FrameStepLoop belum pernah terekam
 
 Log 14df3e28: FrameStepLoop memakai CPU 57% saat battle tetapi tidak ada baris `[prof] FrameStepLoop`, karena thread tanpa nama mengisi 10 jatah sampel lebih dulu. Thread bernama kini didahulukan.
-Pembatas lain yang terlihat: thread utama menunggu renderer di akhir tiap scene (sengaja, mode paralel dihapus karena layar berkedip).
+Pembatas lain yang terlihat: thread utama menunggu renderer di akhir tiap scene (mode `parallel` kini dikembalikan, efeknya belum diukur).
 
 ## Pelacak NaN dihapus (macet 14 detik)
 
