@@ -1035,15 +1035,14 @@ vk::Pipeline PipelineCache::compile_pipeline(SceGxmPrimitiveType type, vk::Rende
     // depth and stencil tests are always enabled on the ps vita as there is almost no cost in doing so
     // on a tiled renderer
 #ifdef SENRAN_PORT
-    // Tes sementara "bidikan tertutup objek" (config.ini aim_test=true): satu-satunya gambar HUD yang memakai uji
-    // kedalaman (4 kotak, fragment shader HUD cc21f9f5cc146656, LESS_EQUAL tanpa tulis kedalaman) digambar tanpa uji
-    // kedalaman. Calon pertama (9c9bacd5c12b24ba) sudah dicoret. Hapus setelah penyebabnya diketahui.
-    static const bool aim_test = switch_config("aim_test") != 0;
-    const bool aim_test_hit = aim_test && !maskupdate && record.front_depth_write_mode != SCE_GXM_DEPTH_WRITE_ENABLED
+    // Bidikan senapan (config.ini aim_fix, bawaan true): empat siku bidikan adalah satu-satunya gambar HUD yang memakai
+    // uji kedalaman (fragment shader cc21f9f5cc146656, LESS_EQUAL tanpa tulis kedalaman), dan di port ini kalah oleh
+    // apa pun selain langit. Terbukti di konsol: tanpa uji kedalaman bidikan selalu terlihat. Ini jalan memutar; sebab
+    // nilai kedalamannya tidak cocok (kemungkinan di jalur viewport datar) belum diketahui.
+    static const bool aim_fix = switch_config("aim_fix") != 0;
+    const bool aim_fix_hit = aim_fix && !maskupdate && record.front_depth_write_mode != SCE_GXM_DEPTH_WRITE_ENABLED
         && record.front_depth_func == SCE_GXM_DEPTH_FUNC_LESS_EQUAL
         && hex_string(fragment_program.hash).compare(0, 16, "cc21f9f5cc146656") == 0;
-    if (aim_test_hit)
-        LOG_INFO("aim_test: uji kedalaman dimatikan untuk satu pipeline HUD cc21f9f5cc146656");
 #endif
     vk::PipelineDepthStencilStateCreateInfo ds_info{
         .depthTestEnable = !maskupdate,
@@ -1055,7 +1054,7 @@ vk::Pipeline PipelineCache::compile_pipeline(SceGxmPrimitiveType type, vk::Rende
         .back = convert_op_state(two_sided ? record.back_stencil_state_op : record.front_stencil_state_op)
     };
 #ifdef SENRAN_PORT
-    if (aim_test_hit)
+    if (aim_fix_hit)
         ds_info.depthCompareOp = vk::CompareOp::eAlways;
 #endif
 

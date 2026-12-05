@@ -31,6 +31,7 @@ static const char *const group_title[GROUP_COUNT] = { "DISPLAY", "PERFORMANCE", 
 /* urutan tabel = urutan di berkas; entri satu kelompok harus berurutan */
 static struct { const char *key; int value, group; const char *note; } config[] = {
     { "fps_counter", 1, DISPLAY, "true = tampilkan FPS di kiri atas (angka hijau, kotak hitam)" },
+    { "aim_fix", 1, DISPLAY, "bidikan senapan selalu terlihat (digambar tanpa uji kedalaman); matikan bila ada penanda HUD yang tampil menembus tembok" },
     { "surface_sync", 0, DISPLAY, "true = salin hasil render ke memori game; hanya untuk resolution bulat" },
     { "zcull", 1, PERFORMANCE, "Vulkan: ZCULL (penolakan depth awal di GPU); false = kembali ke clear depth lewat transfer" },
     { "parallel", 1, PERFORMANCE, "game boleh mendahului renderer satu scene (tumpang tindih CPU dan GPU); matikan bila tampilan salah" },
@@ -38,7 +39,6 @@ static struct { const char *key; int value, group; const char *note; } config[] 
     { "async_pipeline", 1, PERFORMANCE, "Vulkan: kompilasi pipeline di latar (tanpa tersendat; objek baru bisa telat tampil beberapa frame)" },
     { "perf_report", 1, PERFORMANCE, "Vulkan: log [perf] tiap 600 frame (fps, draw, tunggu fence) + catat lonjakan > 70 ms" },
     { "profil_pc", 0, DIAGNOSTICS, "sampel PC tiap 2 ms ([prof]); memperlambat game, hanya untuk analisis performa" },
-    { "aim_test", 0, DIAGNOSTICS, "tes bidikan senapan tertutup objek: gambar HUD calon bidikan tanpa uji kedalaman" },
     { "log_io", 0, DIAGNOSTICS, "catat pembukaan file (memperlambat loading)" },
     { "log_net", 0, DIAGNOSTICS, "catat panggilan jaringan" },
 };
@@ -106,7 +106,7 @@ static void load_config(void) {
             for (unsigned i = 0; i < sizeof renamed / sizeof renamed[0]; i++)
                 if (!strcmp(key, renamed[i][0])) { strcpy(key, renamed[i][1]); break; }
             /* opsi yang sudah dihapus: berkas ditulis ulang supaya barisnya hilang */
-            if (!strcmp(key, "screen_prediction") || !strcmp(key, "prediksi_layar") || !strcmp(key, "l3")) { old_format = 1; continue; }
+            if (!strcmp(key, "screen_prediction") || !strcmp(key, "prediksi_layar") || !strcmp(key, "l3") || !strcmp(key, "aim_test")) { old_format = 1; continue; }
             if (!strcmp(key, "r3")) { r3_run = strcasecmp(text, "off") != 0; old_controls = !strcasecmp(text, "demon"); seen_r3 = 1; continue; }
             if (!strcmp(key, "zl") || !strcmp(key, "zr")) {
                 const int side = key[1] == 'r';
