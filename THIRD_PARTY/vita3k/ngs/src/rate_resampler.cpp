@@ -20,6 +20,7 @@
 
 extern "C" {
 #include <libavutil/channel_layout.h>
+#include <libavutil/opt.h>
 #include <libavutil/samplefmt.h>
 #include <libswresample/swresample.h>
 }
@@ -46,6 +47,13 @@ bool create_stereo_rate_resampler(StereoRateResamplerRuntimeState &runtime, cons
         runtime.context = nullptr;
         return false;
     }
+
+    // The context is rebuilt every time a voice changes pitch, and building the filter bank dominated the
+    // audio thread with the defaults (1024 phases, 32 taps). A smaller bank with linear interpolation is
+    // many times cheaper to build.
+    av_opt_set_int(runtime.context, "phase_shift", 6, 0);
+    av_opt_set_int(runtime.context, "filter_size", 16, 0);
+    av_opt_set_int(runtime.context, "linear_interp", 1, 0);
 
     const int init_result = swr_init(runtime.context);
     if (init_result < 0) {

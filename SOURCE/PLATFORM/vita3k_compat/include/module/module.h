@@ -55,7 +55,8 @@ SceUID current_thread_id();
 template <auto Fn, typename R, typename... A> void bridge(CPU *c, const char *name, R (*)(EmuEnvState &, SceUID, const char *, A...)) {
     static constexpr auto L = layout<A...>();
     static const bool trace = std::getenv("SENRAN_TRACE_GXM") != nullptr;
-    if (const char *dw = std::getenv("SENRAN_DUMP_WORDS"); dw && trace) {   // debug: SENRAN_DUMP_WORDS=alamat_hex
+    static const char *const dw = std::getenv("SENRAN_DUMP_WORDS");   // sekali saja: dipanggil di tiap panggilan HLE
+    if (dw && trace) {   // debug: SENRAN_DUMP_WORDS=alamat_hex
         uint32_t a = (uint32_t)std::strtoul(dw, nullptr, 16); uint32_t w[4]; std::memcpy(w, MEM + a, 16);
         std::fprintf(stderr, "[dump] %08X: %08X %08X %08X %08X\n", a, w[0], w[1], w[2], w[3]);
     }

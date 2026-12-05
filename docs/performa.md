@@ -27,3 +27,14 @@ Perubahan:
 - Kode hasil rekompilasi: `MEM` dinyatakan const (`RECOMP_CODE`). Uji host x86_64 pada dua berkas: muat ulang
   MEM turun >94%, jumlah instruksi turun 5-6%. Efek ke fps di Switch belum diukur.
 - Cache pipeline disimpan di thread latar; sebelumnya ditulis ke SD oleh thread renderer di tengah permainan.
+
+## Profil battle berat (2026-12-05, profil_pc=true)
+
+- Thread utama: ~52-63% waktunya menunggu kunci (svcArbitrateLock), antara lain sceNgsVoiceGetInfo dan
+  lock_params (mesin suara NGS). Renderer sebagian besar menganggur.
+- Sampel "tanpa-nama" mencampur beberapa thread; bagian yang sibuk didominasi av_bessel_i0, build_filter,
+  resample_linear_float dan fungsi trigonometri: filter resampler dibangun ulang terus saat nada suara berubah.
+  Dugaan: thread inilah yang memegang kunci yang ditunggu thread utama. Belum dibuktikan dengan uji ulang.
+- Perbaikan: phase_shift=6, filter_size=16, linear_interp. Uji host x86_64 (libswresample): inisialisasi
+  0,49 -> 0,033 ms; SNR sinus 440/3000/8000 Hz 69/91/91 dB.
+- Perbaikan kecil: getenv("SENRAN_DUMP_WORDS") dipanggil di tiap panggilan HLE, kini sekali saja.
