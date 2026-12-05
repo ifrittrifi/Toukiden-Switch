@@ -14,14 +14,28 @@
 
 uint8_t *MEM;
 
+/* Tembolok target panggilan tak langsung. recomp_table berisi puluhan ribu fungsi: pencarian biner tiap
+   panggilan virtual memakan ~12% sampel FrameStepLoop di profil. Isinya hanya indeks tabel dan selalu
+   dicocokkan lagi dengan alamatnya, jadi aman dipakai bersama antar-thread tanpa kunci: isi yang basi atau
+   direbut target lain hanya membuat pencarian biner diulang, tidak bisa salah memanggil fungsi. */
+#define ICALL_BITS 14
+static uint32_t icall_cache[1u << ICALL_BITS];
+
 void call_indirect(CPU *c, uint32_t target) {
     uint32_t a = target & ~1u;
+    uint32_t *slot = &icall_cache[((a >> 1) ^ (a >> (1 + ICALL_BITS))) & ((1u << ICALL_BITS) - 1)];
+    unsigned hit = __atomic_load_n(slot, __ATOMIC_RELAXED);
+    if (__builtin_expect(hit < recomp_table_count && recomp_table[hit].addr == a, 1)) { recomp_table[hit].fn(c); return; }
     unsigned lo = 0, hi = recomp_table_count;
     while (lo < hi) {
         unsigned mid = (lo + hi) / 2;
         if (recomp_table[mid].addr < a) lo = mid + 1; else hi = mid;
     }
-    if (lo < recomp_table_count && recomp_table[lo].addr == a) { recomp_table[lo].fn(c); return; }
+    if (lo < recomp_table_count && recomp_table[lo].addr == a) {
+        __atomic_store_n(slot, lo, __ATOMIC_RELAXED);
+        recomp_table[lo].fn(c);
+        return;
+    }
     fprintf(stderr, "call_indirect: target 0x%08X bukan awal fungsi\n", target);
     fprintf(stderr, "  r0=%08X r1=%08X r2=%08X r3=%08X sp=%08X lr=%08X\n", c->r[0], c->r[1], c->r[2], c->r[3], c->r[13], c->r[14]);
 #ifdef __SWITCH__

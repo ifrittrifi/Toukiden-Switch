@@ -350,7 +350,7 @@ static void prof_report(void) {
         }
         fprintf(stderr, "%s\n", line);
         /* siapa yang memanggil fungsi tunggu: kelompokkan sampel svc*Wait/Arbitrate/Sleep/SendSyncRequest (IPC) menurut rantai pemanggil */
-        if (strcmp(name, "renderer")) {
+        {   /* termasuk renderer: perlu tahu siapa pemanggil svcSendSyncRequest di sana */
             enum { MAXG = 96 };
             struct { int a, b, c, k; unsigned cnt; } g[MAXG]; int ng = 0;
             for (unsigned i = 0; i < n; i++) {

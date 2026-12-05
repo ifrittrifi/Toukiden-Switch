@@ -82,3 +82,13 @@ perintah baru sehingga tekstur yang sama di-hash ulang dalam satu scene (sekitar
 Potongan lanjutan kini tidak lagi menaikkan generasi hash. Efek di Switch belum diukur.
 
 Belum diselidiki: thread utama 33% menunggu renderer (`wait_for_status`) dan 19% di `sceKernelDelayThread`; memmove 6-7% di renderer.
+
+## Panggilan tak langsung (call_indirect)
+
+Profil 3bbf63ce: `call_indirect` sendiri 12-13% sampel FrameStepLoop dan ~3,5% sampel thread utama (pencarian biner di
+tabel puluhan ribu fungsi). Kini ada tembolok 16384 slot yang selalu diverifikasi dengan alamat (aman antar-thread).
+Uji host: hasil panggilan benar dengan 8 thread; 89 -> 4 ns per panggilan (x86, 600 target; bukan angka Switch).
+Belum diukur di konsol.
+
+Catatan: sampel `svcSleepThread`/`svcWaitProcessWideKeyAtomic` adalah thread yang tidur, bukan CPU terbuang.
+Profiler kini juga mencatat pemanggil fungsi tunggu di thread renderer (svcSendSyncRequest ~22%, asalnya belum diketahui).
