@@ -74,3 +74,11 @@ Kandidat berikutnya: `XXH3` (hash tekstur) 11-12% sampel thread renderer; `Frame
 `f_8145250C` menunggu `sceDisplayGetVcount` bertambah dengan `sceKernelDelayThread(1)` berulang (lewat `f_81461186`).
 Ini cocok dengan FrameStepLoop 56-66% CPU yang hampir tetap walau beban adegan berubah (log 2b0df4be).
 Jeda di bawah 100 us kini dibulatkan menjadi 100 us. Efek di konsol belum diukur: yang diharapkan CPU FrameStepLoop turun, fps tidak turun.
+
+## Hash tekstur diulang tiap potongan scene_stream (2026-12-05 sore)
+
+Log 3bbf63ce: XXH3 sekitar 14-15% sampel thread renderer. Dengan `scene_stream`, tiap potongan 96 draw dianggap daftar
+perintah baru sehingga tekstur yang sama di-hash ulang dalam satu scene (sekitar 700 draw/frame).
+Potongan lanjutan kini tidak lagi menaikkan generasi hash. Efek di Switch belum diukur.
+
+Belum diselidiki: thread utama 33% menunggu renderer (`wait_for_status`) dan 19% di `sceKernelDelayThread`; memmove 6-7% di renderer.

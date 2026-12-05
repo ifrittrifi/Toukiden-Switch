@@ -158,8 +158,10 @@ static void process_batch(renderer::State &state, const FeatureState &features, 
         { CommandOpcode::DestroyContext, cmd_handle_destroy_context }
     };
 
-    // the guest may have written textures since the previous command list
-    state.get_texture_cache()->invalidate_hashes();
+    // the guest may have written textures since the previous command list, except between parts of one scene
+    // (scene_stream): a texture must stay unchanged until its scene has been drawn
+    if (!command_list.continues_scene)
+        state.get_texture_cache()->invalidate_hashes();
 
     if (command_list.context)
         state.context = command_list.context;
@@ -294,6 +296,7 @@ size_t process_batches(renderer::State &state, const FeatureState &features, Mem
 void reset_command_list(CommandList &command_list) {
     command_list.first = nullptr;
     command_list.last = nullptr;
+    command_list.continues_scene = false;
 }
 
 #if defined(SENRAN_PORT) && defined(__SWITCH__)

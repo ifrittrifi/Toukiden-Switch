@@ -2763,6 +2763,7 @@ static int gxmDrawElementGeneral(EmuEnvState &emuenv, const char *export_name, c
         context->senran_draws = 0;
         renderer::submit_command_list(*emuenv.renderer, context->renderer.get(), context->renderer->command_list);
         renderer::reset_command_list(context->renderer->command_list);
+        context->renderer->command_list.continues_scene = true;
     }
 #endif
 

@@ -118,6 +118,7 @@ struct CommandList {
     Command *last{ nullptr };
 
     Context *context; ///< The HLE context that try to execute this buffer.
+    bool continues_scene = false; ///< scene_stream: lanjutan scene yang bagian awalnya sudah dikirim
 };
 
 struct CommandHelper {
