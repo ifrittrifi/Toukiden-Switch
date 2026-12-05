@@ -1665,6 +1665,13 @@ static spv::Function *make_frag_finalize_function(spv::Builder &b, const SpirvSh
     if (!is_float_data_type(color_val_operand.type))
         color = utils::convert_to_float(b, utils, color, color_val_operand.type, true);
 
+    // permukaan 8-bit "hanya alpha" (U8_A/S8_A) disimpan sebagai R8: yang harus tertulis adalah alpha
+    const SceGxmColorFormat out_format = translate_state.hints->color_format;
+    if (!translate_state.is_maskupdate && (out_format == SCE_GXM_COLOR_FORMAT_U8_A || out_format == SCE_GXM_COLOR_FORMAT_S8_A)) {
+        const spv::Id v4 = b.makeVectorType(b.makeFloatType(32), 4);
+        color = b.createOp(spv::OpVectorShuffle, v4, { { true, color }, { true, color }, { false, 3 }, { false, 3 }, { false, 3 }, { false, 3 } });
+    }
+
     if (program.is_frag_color_used() && features.should_use_shader_interlock()) {
         spv::Id signed_i32 = b.makeIntType(32);
         spv::Id coord_id = b.createLoad(translate_state.frag_coord_id, spv::NoPrecision);

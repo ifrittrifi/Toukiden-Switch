@@ -454,6 +454,9 @@ void PipelineCache::cleanup() {
         for (auto &[hash, shader] : masked_fetch_shaders)
             state.device.destroy(shader);
         masked_fetch_shaders.clear();
+        for (auto &[hash, shader] : alpha_out_shaders)
+            state.device.destroy(shader);
+        alpha_out_shaders.clear();
         state.device.destroy(mask_test_shader);
         mask_test_shader = nullptr;
     }
@@ -526,6 +529,26 @@ static const vk::SpecializationInfo srgb_info_false = {
     .pData = &srgb_entry_false
 };
 
+static bool alpha_only_target(const shader::Hints &hints) {
+    return hints.color_format == SCE_GXM_COLOR_FORMAT_U8_A || hints.color_format == SCE_GXM_COLOR_FORMAT_S8_A;
+}
+
+// Target R8 yang berisi alpha: persamaan blending alpha game harus bekerja di kanal R.
+static vk::PipelineColorBlendAttachmentState alpha_to_red_blending(vk::PipelineColorBlendAttachmentState s) {
+    const auto red = [](vk::BlendFactor f) {
+        if (f == vk::BlendFactor::eDstAlpha)
+            return vk::BlendFactor::eDstColor;
+        if (f == vk::BlendFactor::eOneMinusDstAlpha)
+            return vk::BlendFactor::eOneMinusDstColor;
+        return f;
+    };
+    s.srcColorBlendFactor = red(s.srcAlphaBlendFactor);
+    s.dstColorBlendFactor = red(s.dstAlphaBlendFactor);
+    s.colorBlendOp = s.alphaBlendOp;
+    s.colorWriteMask = (s.colorWriteMask & vk::ColorComponentFlagBits::eA) ? vk::ColorComponentFlags(vk::ColorComponentFlagBits::eR) : vk::ColorComponentFlags();
+    return s;
+}
+
 static bool manifest_lists(VKState &state, std::mutex &shaders_mutex, const Sha256Hash &hash) {
     std::lock_guard<std::mutex> guard(shaders_mutex);
     return std::ranges::any_of(state.shaders_cache_hashs, [&hash](const ShadersHash &entry) {
@@ -536,6 +559,9 @@ static bool manifest_lists(VKState &state, std::mutex &shaders_mutex, const Sha2
 vk::PipelineShaderStageCreateInfo PipelineCache::retrieve_shader(const SceGxmProgram *program, const Sha256Hash &hash, bool is_vertex, bool maskupdate, MemState &mem, const shader::Hints &hints, bool is_srgb) {
     const vk::ShaderModule shader_compiling = std::bit_cast<vk::ShaderModule>(~0ULL);
     const bool masked_fetch = !is_vertex && hints.masked_framebuffer_fetch;
+    // varian shader terpisah (seperti masked fetch): tidak masuk daftar cache shader biasa
+    const bool alpha_out = !is_vertex && !maskupdate && alpha_only_target(hints);
+    const bool variant = masked_fetch || alpha_out;
 
     const vk::SpecializationInfo *spec_info = nullptr;
     if (!is_vertex && !masked_fetch && state.features.should_use_shader_interlock() && program->is_frag_color_used()) {
@@ -547,7 +573,7 @@ vk::PipelineShaderStageCreateInfo PipelineCache::retrieve_shader(const SceGxmPro
     {
         // look if it is in the cache
         std::unique_lock<std::mutex> lock(shaders_mutex);
-        auto &cache = masked_fetch ? masked_fetch_shaders : shaders;
+        auto &cache = alpha_out ? alpha_out_shaders : (masked_fetch ? masked_fetch_shaders : shaders);
         shader_module = &cache.insert({ hash, nullptr }).first->second;
         if (*shader_module == shader_compiling) {
             // another thread is compiling the same exact shader at the same time
@@ -566,7 +592,7 @@ vk::PipelineShaderStageCreateInfo PipelineCache::retrieve_shader(const SceGxmPro
 
     const bool listed = manifest_lists(state, shaders_mutex, hash);
 
-    if (*shader_module == shader_compiling && !masked_fetch && listed) {
+    if (*shader_module == shader_compiling && !variant && listed) {
         precompile_shader(hash, false);
     }
 
@@ -588,7 +614,7 @@ vk::PipelineShaderStageCreateInfo PipelineCache::retrieve_shader(const SceGxmPro
     auto features = state.features;
     if (masked_fetch)
         features.direct_fragcolor = true;
-    const std::string version = masked_fetch ? shader_version + "-masked-fetch1" : shader_version;
+    const std::string version = shader_version + (masked_fetch ? "-masked-fetch1" : "") + (alpha_out ? "-alpha-out1" : "");
     shader::usse::SpirvCode source = load_spirv_shader(*program, features, true, hints, maskupdate, state.shaders_path, state.shaders_log_path, version, listed);
 
     vk::ShaderModuleCreateInfo shader_info{
@@ -597,7 +623,7 @@ vk::PipelineShaderStageCreateInfo PipelineCache::retrieve_shader(const SceGxmPro
     };
 
     *shader_module = state.device.createShaderModule(shader_info);
-    if (!masked_fetch) {
+    if (!variant) {
         std::lock_guard<std::mutex> guard(shaders_mutex);
         // Save shader cache hashes
         // vertex and fragment shaders are not linked together so no need to associate them
@@ -1038,7 +1064,9 @@ vk::Pipeline PipelineCache::compile_pipeline(SceGxmPrimitiveType type, vk::Rende
         };
         color_blending.setAttachments(blending);
     } else {
-        const vk::PipelineColorBlendAttachmentState &blending = fragment_program.blending;
+        // compile_pipeline bisa jalan di beberapa thread: simpan salinan per thread
+        static thread_local vk::PipelineColorBlendAttachmentState blending;
+        blending = alpha_only_target(hints) ? alpha_to_red_blending(fragment_program.blending) : fragment_program.blending;
         color_blending.setAttachments(blending);
     }
 
@@ -1155,6 +1183,9 @@ vk::Pipeline PipelineCache::retrieve_pipeline(VKContext &context, SceGxmPrimitiv
     uint64_t key = XXH3_64bits(&record, record_pipeline_len);
     if (context.shader_hints.masked_framebuffer_fetch)
         key ^= 0x7e46a312b5c098dfULL;
+    // U8_R dan U8_A punya format dasar yang sama, pipeline-nya harus dibedakan
+    if (record.color_surface.colorFormat == SCE_GXM_COLOR_FORMAT_U8_A || record.color_surface.colorFormat == SCE_GXM_COLOR_FORMAT_S8_A)
+        key ^= 0x51c6a9d3f20b7e15ULL;
 
     // add the hash of the blending
     SceGxmFragmentProgram &fragment_program_gxm = *record.fragment_program.get(mem);

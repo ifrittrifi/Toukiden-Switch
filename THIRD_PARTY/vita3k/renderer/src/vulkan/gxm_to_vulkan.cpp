@@ -287,6 +287,9 @@ static vk::ComponentMapping translate_swizzle1(SceGxmColorSwizzle1Mode mode) {
     switch (mode) {
     case SCE_GXM_COLOR_SWIZZLE1_R:
         return swizzle_r001;
+    case SCE_GXM_COLOR_SWIZZLE1_A:
+        // U8_A/S8_A: shader menulis alpha ke kanal R, jadi isi memorinya sama bentuknya dengan U8_R
+        return swizzle_r001;
     default:
         LOG_ERROR("Unknown swizzle mode {}", log_hex(mode));
         return swizzle_identity;
