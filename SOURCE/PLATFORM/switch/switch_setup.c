@@ -244,8 +244,9 @@ static void prof_sampler(void *arg) {
         if (stall_dumping) continue;
         Handle handles[PROF_THREADS]; char names[PROF_THREADS][32]; int count = 0;
         mutexLock(&tracked_lock);
-        for (unsigned i = 0; i < tracked_count && count < PROF_THREADS; i++)
-            if (prof_wanted(tracked[i].name)) { handles[count] = tracked[i].handle; snprintf(names[count], 32, "%s", tracked[i].name[0] ? tracked[i].name : "tanpa-nama"); count++; }
+        for (int unnamed = 0; unnamed < 2; unnamed++)   /* yang bernama dulu: thread tanpa nama banyak dan bisa menghabiskan jatah */
+            for (unsigned i = 0; i < tracked_count && count < PROF_THREADS; i++)
+                if (prof_wanted(tracked[i].name) && !tracked[i].name[0] == unnamed) { handles[count] = tracked[i].handle; snprintf(names[count], 32, "%s", unnamed ? "tanpa-nama" : tracked[i].name); count++; }
         mutexUnlock(&tracked_lock);
         for (int k = 0; k < count; k++) {
             ThreadContext ctx;

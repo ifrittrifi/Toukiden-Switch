@@ -55,3 +55,8 @@ thread pembaca file tersangkut. Penjaga macet kini juga bisa dipicu dengan menah
 `sceKernelWaitLwCond` melepas lwmutex sebelum mendaftar sebagai penunggu, sehingga sinyal yang datang di celah itu hilang.
 Uji tekan di host (antrean kerja, 3 pekerja): kode lama macet setelah 16-5353 pekerjaan, kode baru menyelesaikan 200000.
 Gejala di konsol (log 14df3e28): thread utama menunggu event flag di `f_8151AE10`. Bahwa bug ini penyebabnya belum terbukti di konsol.
+
+## Profiler: FrameStepLoop belum pernah terekam
+
+Log 14df3e28: FrameStepLoop memakai CPU 57% saat battle tetapi tidak ada baris `[prof] FrameStepLoop`, karena thread tanpa nama mengisi 10 jatah sampel lebih dulu. Thread bernama kini didahulukan.
+Pembatas lain yang terlihat: thread utama menunggu renderer di akhir tiap scene (sengaja, mode paralel dihapus karena layar berkedip).
