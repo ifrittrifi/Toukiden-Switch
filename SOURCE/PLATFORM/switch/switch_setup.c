@@ -355,23 +355,34 @@ static void prof_report(void) {
             counts[best] = 0;
         }
         fprintf(stderr, "%s\n", line);
-        /* siapa yang memanggil fungsi tunggu: kelompokkan sampel svc*Wait/Arbitrate/Sleep/SendSyncRequest (IPC) menurut rantai pemanggil */
-        {   /* termasuk renderer: perlu tahu siapa pemanggil svcSendSyncRequest di sana */
-            enum { MAXG = 96 };
-            struct { int a, b, c, k; unsigned cnt; } g[MAXG]; int ng = 0;
+        /* [prof-tunggu]: siapa yang memanggil fungsi tunggu (svc*Wait/Arbitrate/Sleep/SendSyncRequest), menurut rantai pemanggil.
+           [prof-pemanggil]: siapa yang memanggil memmove/memcpy/memset/XXH3 (fungsi ujung: lr = pemanggil langsung).
+           Termasuk renderer: perlu tahu siapa pemanggil svcSendSyncRequest di sana. */
+        for (int pass = 0; pass < 2; pass++) {
+            enum { MAXG = 192 };
+            static struct { int a, b, c, k; unsigned cnt; } g[MAXG];
+            int ng = 0;
             for (unsigned i = 0; i < n; i++) {
                 int k = prof_find(copy[i]);
-                if (k < 0 || (strncmp(prof_syms[k].name, "svcWait", 7) && strncmp(prof_syms[k].name, "svcArbitrateLock", 16) && strncmp(prof_syms[k].name, "svcSleep", 8) && strncmp(prof_syms[k].name, "svcSendSync", 11))) continue;
+                if (k < 0) continue;
+                const char *s = prof_syms[k].name;
+                const int wanted = pass == 0
+                    ? !strncmp(s, "svcWait", 7) || !strncmp(s, "svcArbitrateLock", 16) || !strncmp(s, "svcSleep", 8) || !strncmp(s, "svcSendSync", 11)
+                    : !strcmp(s, "memmove") || !strcmp(s, "memcpy") || !strcmp(s, "memset") || !strncmp(s, "XXH3_", 5);
+                if (!wanted) continue;
                 int a = prof_find(caller_copy[i][0]), b = caller_copy[i][1] ? prof_find(caller_copy[i][1]) : -2, c = caller_copy[i][2] ? prof_find(caller_copy[i][2]) : -2;
                 int j; for (j = 0; j < ng; j++) if (g[j].k == k && g[j].a == a && g[j].b == b && g[j].c == c) break;
                 if (j == ng) { if (ng == MAXG) continue; g[ng].a = a; g[ng].b = b; g[ng].c = c; g[ng].k = k; g[ng].cnt = 0; ng++; }
                 g[j].cnt++;
             }
-            for (int top = 0; top < 6; top++) {
+            for (int top = 0; top < (pass ? 8 : 6); top++) {
                 int best = -1; for (int j = 0; j < ng; j++) if (g[j].cnt && (best < 0 || g[j].cnt > g[best].cnt)) best = j;
-                if (best < 0) break;
+                if (best < 0 || (pass && g[best].cnt * 200 < n)) break;   /* pemanggil memori di bawah 0,5% tidak ditulis */
 #define PN(x) ((x) == -2 ? "-" : (x) < 0 ? "?" : prof_syms[x].name)
-                fprintf(stderr, "[prof-tunggu] %.12s %.1f%% %.28s <- %.40s <- %.40s <- %.40s\n", name, 100.0 * g[best].cnt / n, prof_syms[g[best].k].name, PN(g[best].a), PN(g[best].b), PN(g[best].c));
+                if (pass == 0)
+                    fprintf(stderr, "[prof-tunggu] %.12s %.1f%% %.28s <- %.40s <- %.40s <- %.40s\n", name, 100.0 * g[best].cnt / n, prof_syms[g[best].k].name, PN(g[best].a), PN(g[best].b), PN(g[best].c));
+                else
+                    fprintf(stderr, "[prof-pemanggil] %.12s %.1f%% %.28s <- %.110s <- %.110s <- %.110s\n", name, 100.0 * g[best].cnt / n, prof_syms[g[best].k].name, PN(g[best].a), PN(g[best].b), PN(g[best].c));
                 g[best].cnt = 0;
             }
         }
