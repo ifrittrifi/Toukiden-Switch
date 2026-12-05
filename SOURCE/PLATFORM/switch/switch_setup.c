@@ -55,8 +55,9 @@ static const struct { const char *name; unsigned mask; } vita_button[] = {
 static unsigned trigger_button[2] = { 8, 6 };   /* indeks vita_button untuk ZL, ZR */
 static const char *const trigger_key[2] = { "zl", "zr" };
 unsigned switch_config_trigger(int right) { return vita_button[trigger_button[right != 0]].mask; }
-static int l3_run = 1, seen_l3 = 0;   /* config.ini l3=run|off */
-int switch_config_l3_run(void) { return l3_run; }
+static int r3_run = 1, seen_r3 = 0;   /* config.ini r3=run|off */
+static int old_controls = 0;          /* r3=demon: berkas dari pemetaan lama (ZL lari, R3 demon hand) */
+int switch_config_r3_run(void) { return r3_run; }
 
 int switch_config(const char *key) {
     for (unsigned i = 0; i < CONFIG_COUNT; i++)
@@ -87,7 +88,7 @@ static void write_config(void) {
     }
     fprintf(f, "\n# ===== CONTROLS =====\n# ZL dan ZR: l, r, triangle, circle, cross, square, lock, run, atau demon\n# demon = demon hand (sentuh layar), run = sentuh ikon lari di layar; berlaku selama ditahan\n# lock = selama ditahan, serangan Y/X/A tetap dianggap ditekan walau jari sudah dilepas\n");
     for (int i = 0; i < 2; i++) fprintf(f, "%s=%s\n", trigger_key[i], vita_button[trigger_button[i]].name);
-    fprintf(f, "# L3 (tekan stik kiri): run = lari (sentuh ikon lari), off = tidak ada\nl3=%s\n", l3_run ? "run" : "off");
+    fprintf(f, "# R3 (tekan stik kanan): run = lari (sentuh ikon lari), off = tidak ada\nr3=%s\n", r3_run ? "run" : "off");
     fclose(f);
 }
 
@@ -104,8 +105,8 @@ static void load_config(void) {
             for (unsigned i = 0; i < sizeof renamed / sizeof renamed[0]; i++)
                 if (!strcmp(key, renamed[i][0])) { strcpy(key, renamed[i][1]); break; }
             /* opsi yang sudah dihapus: berkas ditulis ulang supaya barisnya hilang */
-            if (!strcmp(key, "screen_prediction") || !strcmp(key, "prediksi_layar") || !strcmp(key, "r3")) { old_format = 1; continue; }
-            if (!strcmp(key, "l3")) { l3_run = strcasecmp(text, "off") != 0; seen_l3 = 1; continue; }
+            if (!strcmp(key, "screen_prediction") || !strcmp(key, "prediksi_layar") || !strcmp(key, "l3")) { old_format = 1; continue; }
+            if (!strcmp(key, "r3")) { r3_run = strcasecmp(text, "off") != 0; old_controls = !strcasecmp(text, "demon"); seen_r3 = 1; continue; }
             if (!strcmp(key, "zl") || !strcmp(key, "zr")) {
                 const int side = key[1] == 'r';
                 unsigned i = 0;
@@ -137,15 +138,17 @@ static void load_config(void) {
         }
         fclose(f);
     }
-    /* berkas lama (belum ada l3): bawaan zl=l atau zl=run diganti zl=demon, karena lari pindah ke L3 */
-    if (f && !seen_l3 && (trigger_button[0] == 0 || trigger_button[0] == 7)) trigger_button[0] = 8;
-    int incomplete = !seen_resolution || !seen_trigger[0] || !seen_trigger[1] || !seen_l3;
+    /* berkas lama (r3=demon, atau belum ada r3): bawaan zl=l atau zl=run diganti zl=demon, karena lari pindah ke R3.
+       Berkas yang sempat memakai l3= sudah berisi zl=demon. */
+    if (f && (old_controls || !seen_r3) && (trigger_button[0] == 0 || trigger_button[0] == 7)) trigger_button[0] = 8;
+    old_format |= old_controls;
+    int incomplete = !seen_resolution || !seen_trigger[0] || !seen_trigger[1] || !seen_r3;
     for (unsigned i = 0; i < CONFIG_COUNT; i++) incomplete |= !seen[i];
     if (!f || incomplete || old_format) write_config();
     for (unsigned i = 0; i < CONFIG_COUNT; i++) fprintf(stderr, "[config] %s=%s\n", config[i].key, config[i].value ? "true" : "false");
     fprintf(stderr, "[config] resolution=%.2f\n", resolution);
     for (int i = 0; i < 2; i++) fprintf(stderr, "[config] %s=%s\n", trigger_key[i], vita_button[trigger_button[i]].name);
-    fprintf(stderr, "[config] l3=%s\n", l3_run ? "run" : "off");
+    fprintf(stderr, "[config] r3=%s\n", r3_run ? "run" : "off");
 }
 
 /* Hanya memori (EMC) yang dinaikkan; CPU/GPU tetap. Sesi dibiarkan terbuka sampai proses selesai. */

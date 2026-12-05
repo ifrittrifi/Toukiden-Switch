@@ -1,7 +1,7 @@
 /* switch_input.c — Joy-Con / Pro Controller → tombol Vita (konstanta: vita-headers psp2common/ctrl.h).
    Pemetaan menurut posisi tombol: B Switch (bawah) = CROSS, A (kanan) = CIRCLE, X (atas) = TRIANGLE, Y (kiri) = SQUARE.
    L = LTRIGGER, R = RTRIGGER, ZL/ZR diatur di config.ini (bawaan ZL = demon hand, ZR = lock/penahan serangan), + = START, - = SELECT.
-   Layar sentuh hanya ditiru untuk demon hand (pemicu "demon") dan lari (L3). */
+   Layar sentuh hanya ditiru untuk demon hand (pemicu "demon") dan lari (R3). */
 #include <switch.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -9,7 +9,7 @@
 typedef struct { uint32_t buttons; uint8_t lx, ly, rx, ry, touch; } HleInput;   /* sama dengan hle_sys.c */
 extern HleInput hle_input_state;
 unsigned switch_config_trigger(int right);   /* switch_setup.c: config.ini zl= dan zr= */
-int switch_config_l3_run(void);             /* switch_setup.c: config.ini l3= */
+int switch_config_r3_run(void);             /* switch_setup.c: config.ini r3= */
 
 static uint8_t axis(int v) { int r = 128 + v * 127 / 32767; return (uint8_t)(r < 0 ? 0 : r > 255 ? 255 : r); }
 
@@ -56,7 +56,7 @@ void switch_input_poll(void) {
     hle_input_state.rx = axis(r.x); hle_input_state.ry = axis(-r.y);
     uint8_t touch = ((zl | zr) & TRIGGER_RUN) ? 1 : 0;
     if ((zl | zr) & TRIGGER_DEMON) touch |= 2;
-    if ((held & HidNpadButton_StickL) && !(held & HidNpadButton_StickR) && switch_config_l3_run()) touch |= 1;   /* L3+R3 = rekaman diagnostik */
+    if ((held & HidNpadButton_StickR) && !(held & HidNpadButton_StickL) && switch_config_r3_run()) touch |= 1;   /* L3+R3 = rekaman diagnostik */
     hle_input_state.touch = touch;
     pthread_mutex_unlock(&lock);
 }
