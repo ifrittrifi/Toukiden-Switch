@@ -30,6 +30,7 @@
 #endif
 
 #include <algorithm>
+#include <unordered_set>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -767,6 +768,10 @@ void TextureCache::cache_and_bind_texture(const SceGxmTexture &gxm_texture, MemS
 
     Address range_protect_begin = 0;
     Address range_protect_end = 0;
+#ifdef SENRAN_PORT
+    // alamat data tekstur yang pernah dibuang (hanya untuk pengukuran; thread renderer saja)
+    static std::unordered_set<uint32_t> evicted;
+#endif
 
     TextureCacheInfo *info;
     if (cached_gxm_texture_index == -1) {
@@ -778,7 +783,17 @@ void TextureCache::cache_and_bind_texture(const SceGxmTexture &gxm_texture, MemS
             // Cache is full.
             LOG_WARN_ONCE("Texture cache is full. Starting to replace textures");
             texture_lookup.erase(std::bit_cast<TextureGxmDataRepr>(info->texture));
+#ifdef SENRAN_PORT
+            if (senran_perf::enabled()) {
+                senran_perf::tex_evictions++;
+                evicted.insert(info->texture.data_addr);
+            }
+#endif
         }
+#ifdef SENRAN_PORT
+        if (senran_perf::enabled() && evicted.erase(gxm_texture.data_addr))
+            senran_perf::tex_reloads++;
+#endif
         texture_lookup[texture_repr] = info;
 
         configure = true;
@@ -880,6 +895,10 @@ void TextureCache::cache_and_bind_texture(const SceGxmTexture &gxm_texture, MemS
     if (upload && !importing_texture && info->is_imported)
         configure = true;
 
+#ifdef SENRAN_PORT
+    const bool measure_upload = upload && senran_perf::enabled();
+    const auto upload_began = measure_upload ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+#endif
     select(index, gxm_texture);
 
     if (configure) {
@@ -921,6 +940,13 @@ void TextureCache::cache_and_bind_texture(const SceGxmTexture &gxm_texture, MemS
             import_done();
     }
     importing_texture = false;
+#ifdef SENRAN_PORT
+    if (measure_upload) {
+        senran_perf::tex_uploads++;
+        senran_perf::tex_upload_bytes += info->texture_size;
+        senran_perf::tex_upload_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - upload_began).count();
+    }
+#endif
 
     // set the texture as the mru
     texture_queue.set_as_mru(info);

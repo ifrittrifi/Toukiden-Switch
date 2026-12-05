@@ -35,6 +35,8 @@ struct HleTimer {
 // hash ulang tekstur yang sudah ada di tembolok (thread renderer)
 // [0] semua, [1] tekstur yang sudah di-hash pada frame yang sama (bisa dihemat kalau isinya tidak berubah)
 inline std::atomic<uint64_t> tex_hash_count[2], tex_hash_bytes[2], tex_hash_ns[2], tex_hash_changed[2];
+// tembolok tekstur: unggahan, entri yang dibuang karena penuh, dan tekstur buangan yang diminta lagi
+inline std::atomic<uint64_t> tex_uploads, tex_upload_bytes, tex_upload_ns, tex_evictions, tex_reloads;
 inline std::atomic<uint32_t> swap_total{ 0 };   // jumlah swap sejak mulai (pipeline sinkron selama startup)
 inline std::atomic<uint64_t> draws{ 0 }, skipped{ 0 };
 inline std::atomic<uint64_t> wait_count[WAIT_KINDS], wait_ns[WAIT_KINDS];
@@ -126,6 +128,13 @@ inline void swap_tick() {
         }
         std::fprintf(stderr, "[tekstur] hash ulang/frame: %.0f kali %.1f MB %.2f ms berubah=%.2f | di antaranya sudah di-hash di frame sama: %.0f kali %.1f MB %.2f ms berubah=%.2f\n",
                      hash[0][0], hash[0][1] / 1e6, hash[0][2] / 1e6, hash[0][3], hash[1][0], hash[1][1] / 1e6, hash[1][2] / 1e6, hash[1][3]);
+        static uint64_t last_tex[5];
+        const uint64_t tex[5] = { tex_uploads.load(), tex_upload_bytes.load(), tex_upload_ns.load(), tex_evictions.load(), tex_reloads.load() };
+        std::fprintf(stderr, "[tekstur] per 600 frame: unggah=%llu (%.1f MB, %.0f ms) dibuang=%llu dimuat-ulang=%llu\n",
+                     (unsigned long long)(tex[0] - last_tex[0]), double(tex[1] - last_tex[1]) / 1e6, double(tex[2] - last_tex[2]) / 1e6,
+                     (unsigned long long)(tex[3] - last_tex[3]), (unsigned long long)(tex[4] - last_tex[4]));
+        for (int i = 0; i < 5; i++)
+            last_tex[i] = tex[i];
 #ifdef __SWITCH__
         switch_report_threads(static_cast<uint64_t>(sec * 1e9));
 #endif
