@@ -1,10 +1,14 @@
 /* Diagnostik sementara "bidikan shotgun tertutup objek" (dan mulut hitam): tekan L3 + R3 untuk mencatat semua draw
    satu frame ke debug.log. Paling banyak 3 kali per sesi. Hapus setelah selesai. */
+#include <algorithm>
 #include <cstdio>
+#include <vector>
 #ifdef __SWITCH__
 extern "C" int switch_capture_combo(void);   // switch_input.c
+extern "C" int switch_mode_combo(void);
 #else
 static int switch_capture_combo() { return 0; }
+static int switch_mode_combo() { return 0; }
 #endif
 
 namespace renderer::vulkan {
@@ -49,5 +53,47 @@ static void toukiden_draw_dump(VKContext &context, int type, int format, uint32_
         (int)fdata->blending.srcColorBlendFactor, (int)fdata->blending.dstColorBlendFactor,
         gxp.is_discard_used(), gxp.is_depth_replace_used(), (int)r.viewport_flat, r.z_offset, r.z_scale,
         (unsigned)vdata.texture_count, (unsigned)fdata->texture_count);
+}
+
+// Uji mulut hitam: tiap tekan R3 + minus, satu fragment shader di target utama disembunyikan, bergiliran.
+// Nomor dan hash-nya dicatat ke debug.log; setelah nomor terakhir semua tampil lagi. Mengembalikan true = lewati draw.
+static bool toukiden_hide_test(VKContext &context, const MemState &mem) {
+    static std::vector<Sha256Hash> shaders;
+    static unsigned frame, mode;
+    static bool held, collecting;
+    const bool combo = switch_mode_combo() != 0;
+    const bool pressed = combo && !held;
+    held = combo;
+    if (!pressed && !collecting && mode == 0)
+        return false;   // tidak dipakai: tanpa biaya tambahan
+
+    const unsigned swaps = senran_perf::swap_total.load(std::memory_order_relaxed);
+    if (pressed) {
+        if (mode == 0 && !collecting) {
+            shaders.clear();   // daftar dikumpulkan dari satu frame penuh sesudah tekanan pertama
+            collecting = true;
+            frame = swaps + 1;
+        } else if (!collecting) {
+            mode = mode < shaders.size() ? mode + 1 : 0;
+            if (mode)
+                std::fprintf(stderr, "[uji] %u/%zu sembunyikan fs=%s\n", mode, shaders.size(), hex_string(shaders[mode - 1]).substr(0, 16).c_str());
+            else
+                std::fprintf(stderr, "[uji] selesai: semua tampil\n");
+        }
+    }
+    if (context.render_target->width < 960)
+        return false;
+    const auto *fdata = static_cast<const VKFragmentProgram *>(context.record.fragment_program.get(mem)->renderer_data.get());
+    if (collecting) {
+        if (swaps == frame) {
+            if (std::find(shaders.begin(), shaders.end(), fdata->hash) == shaders.end())
+                shaders.push_back(fdata->hash);
+        } else if (static_cast<int>(swaps - frame) > 0 && !shaders.empty()) {
+            collecting = false;
+            mode = 1;
+            std::fprintf(stderr, "[uji] 1/%zu sembunyikan fs=%s\n", shaders.size(), hex_string(shaders[0]).substr(0, 16).c_str());
+        }
+    }
+    return mode != 0 && fdata->hash == shaders[mode - 1];
 }
 } // namespace renderer::vulkan

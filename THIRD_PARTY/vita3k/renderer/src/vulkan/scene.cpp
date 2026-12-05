@@ -566,6 +566,8 @@ void draw(VKContext &context, SceGxmPrimitiveType type, SceGxmIndexFormat format
 
 #ifdef SENRAN_PORT
     toukiden_draw_dump(context, type, format, indices.address(), count, mem);
+    if (toukiden_hide_test(context, mem))
+        return;
 #endif
 
     // can happen with asynchronous pipeline compilation
