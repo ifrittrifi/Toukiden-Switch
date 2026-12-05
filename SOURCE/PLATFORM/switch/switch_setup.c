@@ -49,11 +49,14 @@ static float resolution = 1.5f;   /* pengali resolusi render, kelipatan 0,25 (se
 /* tombol Vita yang dikirim ZL dan ZR (konstanta psp2common/ctrl.h) */
 static const struct { const char *name; unsigned mask; } vita_button[] = {
     { "l", 0x0100 }, { "r", 0x0200 }, { "triangle", 0x1000 }, { "circle", 0x2000 }, { "cross", 0x4000 }, { "square", 0x8000 },
-    { "lock", 0x80000000u } };   /* lock: bukan tombol Vita, penahan serangan (switch_input.c) */
+    { "lock", 0x80000000u }, { "run", 0x40000000u } };
+/* lock dan run bukan tombol Vita: penahan serangan dan sentuhan ikon lari (switch_input.c) */
 #define BUTTON_COUNT (sizeof vita_button / sizeof vita_button[0])
-static unsigned trigger_button[2] = { 0, 6 };   /* indeks vita_button untuk ZL, ZR */
+static unsigned trigger_button[2] = { 7, 6 };   /* indeks vita_button untuk ZL, ZR */
 static const char *const trigger_key[2] = { "zl", "zr" };
 unsigned switch_config_trigger(int right) { return vita_button[trigger_button[right != 0]].mask; }
+static int r3_demon = 1, seen_r3 = 0;   /* config.ini r3=demon|off */
+int switch_config_r3_demon(void) { return r3_demon; }
 
 int switch_config(const char *key) {
     for (unsigned i = 0; i < CONFIG_COUNT; i++)
@@ -82,8 +85,9 @@ static void write_config(void) {
         for (unsigned i = 0; i < CONFIG_COUNT; i++)
             if (config[i].group == group) fprintf(f, "# %s\n%s=%s\n", config[i].note, config[i].key, config[i].value ? "true" : "false");
     }
-    fprintf(f, "\n# ===== CONTROLS =====\n# ZL dan ZR: l, r, triangle, circle, cross, square, atau lock\n# lock = selama ditahan, serangan Y/X/A tetap dianggap ditekan walau jari sudah dilepas\n");
+    fprintf(f, "\n# ===== CONTROLS =====\n# ZL dan ZR: l, r, triangle, circle, cross, square, lock, atau run\n# run = sentuh ikon lari di layar selama ditahan\n# lock = selama ditahan, serangan Y/X/A tetap dianggap ditekan walau jari sudah dilepas\n");
     for (int i = 0; i < 2; i++) fprintf(f, "%s=%s\n", trigger_key[i], vita_button[trigger_button[i]].name);
+    fprintf(f, "# R3 (tekan stik kanan): demon = demon hand (sentuh layar), off = tidak ada\nr3=%s\n", r3_demon ? "demon" : "off");
     fclose(f);
 }
 
@@ -94,13 +98,14 @@ static void load_config(void) {
     if (f) {
         char line[128], key[64], text[16];
         while (fgets(line, sizeof line, f)) {
-            if (sscanf(line, " %63[a-z_] = %15[A-Za-z0-9.,]", key, text) != 2) continue;
+            if (sscanf(line, " %63[a-z0-9_] = %15[A-Za-z0-9.,]", key, text) != 2) continue;
             /* nama lama: nilainya dipakai, lalu berkas ditulis ulang dengan nama baru (karena kunci baru belum ada) */
             static const char *const renamed[][2] = { { "resolusi", "resolution" }, { "sinkron_surface", "surface_sync" }, { "paralel", "parallel" } };
             for (unsigned i = 0; i < sizeof renamed / sizeof renamed[0]; i++)
                 if (!strcmp(key, renamed[i][0])) { strcpy(key, renamed[i][1]); break; }
             /* opsi yang sudah dihapus: berkas ditulis ulang supaya barisnya hilang */
             if (!strcmp(key, "screen_prediction") || !strcmp(key, "prediksi_layar")) { old_format = 1; continue; }
+            if (!strcmp(key, "r3")) { r3_demon = strcasecmp(text, "off") != 0; seen_r3 = 1; continue; }
             if (!strcmp(key, "zl") || !strcmp(key, "zr")) {
                 const int side = key[1] == 'r';
                 unsigned i = 0;
@@ -132,12 +137,14 @@ static void load_config(void) {
         }
         fclose(f);
     }
-    int incomplete = !seen_resolution || !seen_trigger[0] || !seen_trigger[1];
+    if (f && !seen_r3 && trigger_button[0] == 0) trigger_button[0] = 7;   /* berkas lama: bawaan zl=l diganti zl=run */
+    int incomplete = !seen_resolution || !seen_trigger[0] || !seen_trigger[1] || !seen_r3;
     for (unsigned i = 0; i < CONFIG_COUNT; i++) incomplete |= !seen[i];
     if (!f || incomplete || old_format) write_config();
     for (unsigned i = 0; i < CONFIG_COUNT; i++) fprintf(stderr, "[config] %s=%s\n", config[i].key, config[i].value ? "true" : "false");
     fprintf(stderr, "[config] resolution=%.2f\n", resolution);
     for (int i = 0; i < 2; i++) fprintf(stderr, "[config] %s=%s\n", trigger_key[i], vita_button[trigger_button[i]].name);
+    fprintf(stderr, "[config] r3=%s\n", r3_demon ? "demon" : "off");
 }
 
 /* Hanya memori (EMC) yang dinaikkan; CPU/GPU tetap. Sesi dibiarkan terbuka sampai proses selesai. */

@@ -6,8 +6,8 @@
 #include <time.h>
 #include <string.h>
 
-typedef struct { uint32_t buttons; uint8_t lx, ly, rx, ry; } HleInput;
-HleInput hle_input_state = { 0, 128, 128, 128, 128 };
+typedef struct { uint32_t buttons; uint8_t lx, ly, rx, ry, touch; } HleInput;   /* touch: bit0 ikon lari, bit1 demon hand */
+HleInput hle_input_state = { 0, 128, 128, 128, 128, 0 };
 
 void hlen_scePowerSetConfigurationMode(CPU *c) { c->r[0] = 0; }
 
@@ -51,9 +51,31 @@ void hlen_sceTouchGetPanelInfo(CPU *c) {       /* (port, SceTouchPanelInfo*) 0x3
     c->r[0] = 0;
 }
 void hlen_sceTouchSetSamplingState(CPU *c) { c->r[0] = 0; }
-void hlen_sceTouchRead(CPU *c) {               /* (port, SceTouchData*, nBufs) 0x90 byte, reportNum = 0 */
-    uint32_t p = c->r[1]; int n = (int)c->r[2];
-    for (int i = 0; i < n; i++) memset(MEM + p + 0x90u * i, 0, 0x90);
+/* Sentuhan tiruan di panel depan (1920x1088) selama tombolnya ditahan.
+   0: ikon lari di tepi kanan layar; 1: tengah layar (demon hand cukup menyentuh layar). */
+static const uint16_t touch_point[2][2] = { { 1872, 584 }, { 960, 544 } };
+void hlen_sceTouchRead(CPU *c) {               /* (port, SceTouchData*, nBufs) SceTouchData 0x90 byte, laporan 0x10 byte */
+    uint32_t port = c->r[0], p = c->r[1]; int n = (int)c->r[2];
+    static uint8_t before, id[2], next_id;
+    const uint8_t now = port == 0 ? hle_input_state.touch : 0;
+    if (port == 0) {
+        for (int i = 0; i < 2; i++) if ((now & ~before) & (1u << i)) id[i] = next_id++ & 127;   /* sentuhan baru, id baru */
+        before = now;
+    }
+    struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
+    uint64_t us = (uint64_t)ts.tv_sec * 1000000u + ts.tv_nsec / 1000;
+    for (int k = 0; k < n; k++) {
+        uint32_t d = p + 0x90u * k, count = 0;
+        memset(MEM + d, 0, 0x90);
+        ST32(d, (uint32_t)us); ST32(d + 4, (uint32_t)(us >> 32));
+        for (int i = 0; i < 2; i++) {
+            if (!(now & (1u << i))) continue;
+            uint32_t r = d + 0x10 + 0x10 * count++;
+            MEM[r] = id[i]; MEM[r + 1] = 128;
+            ST16(r + 2, touch_point[i][0]); ST16(r + 4, touch_point[i][1]);
+        }
+        ST32(d + 12, count);
+    }
     c->r[0] = (uint32_t)n;
 }
 
