@@ -566,6 +566,7 @@ void draw(VKContext &context, SceGxmPrimitiveType type, SceGxmIndexFormat format
 
 #ifdef SENRAN_PORT
     toukiden_draw_dump(context, type, format, indices.address(), count, mem);
+    toukiden_face_probe(context, mem);
     if (toukiden_hide_test(context, mem))
         return;
 #endif
