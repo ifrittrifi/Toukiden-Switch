@@ -98,10 +98,6 @@ static void reset_swapchain_cycle(DisplayState &display, Address sync_object) {
 }
 
 DisplayFrameInfo *predict_next_image(EmuEnvState &emuenv, Address sync_object) {
-#ifdef __SWITCH__
-    if (!switch_config("screen_prediction"))
-        return nullptr;
-#endif
     auto &display = emuenv.display;
     std::lock_guard<std::mutex> lock(display.display_info_mutex);
     if (display.predicted_cycles_seen >= predict_threshold) {
