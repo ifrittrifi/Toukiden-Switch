@@ -1034,7 +1034,16 @@ vk::Pipeline PipelineCache::compile_pipeline(SceGxmPrimitiveType type, vk::Rende
     };
     // depth and stencil tests are always enabled on the ps vita as there is almost no cost in doing so
     // on a tiled renderer
-    const vk::PipelineDepthStencilStateCreateInfo ds_info{
+#ifdef SENRAN_PORT
+    // Tes sementara "bidikan tertutup objek" (config.ini aim_test=true): kotak bercahaya dengan uji kedalaman
+    // (fragment shader 9c9bacd5c12b24ba) digambar tanpa uji kedalaman. Hapus setelah penyebabnya diketahui.
+    static const bool aim_test = switch_config("aim_test") != 0;
+    const bool aim_test_hit = aim_test && !maskupdate && record.front_depth_write_mode != SCE_GXM_DEPTH_WRITE_ENABLED
+        && hex_string(fragment_program.hash).compare(0, 16, "9c9bacd5c12b24ba") == 0;
+    if (aim_test_hit)
+        LOG_INFO("aim_test: uji kedalaman dimatikan untuk satu pipeline fragment 9c9bacd5c12b24ba");
+#endif
+    vk::PipelineDepthStencilStateCreateInfo ds_info{
         .depthTestEnable = !maskupdate,
         .depthWriteEnable = !maskupdate && (record.front_depth_write_mode == SCE_GXM_DEPTH_WRITE_ENABLED),
         .depthCompareOp = translate_depth_func(record.front_depth_func),
@@ -1043,6 +1052,10 @@ vk::Pipeline PipelineCache::compile_pipeline(SceGxmPrimitiveType type, vk::Rende
         .front = convert_op_state(record.front_stencil_state_op),
         .back = convert_op_state(two_sided ? record.back_stencil_state_op : record.front_stencil_state_op)
     };
+#ifdef SENRAN_PORT
+    if (aim_test_hit)
+        ds_info.depthCompareOp = vk::CompareOp::eAlways;
+#endif
 
     vk::PipelineColorBlendStateCreateInfo color_blending{};
     if (!maskupdate && !is_fragment_disabled && support_coherent_framebuffer_fetch && gxm_fragment_shader->is_frag_color_used())
