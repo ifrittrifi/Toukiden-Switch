@@ -22,7 +22,14 @@ typedef struct { uint32_t addr; RecompFn fn; } RecompEntry;
 extern const RecompEntry recomp_table[];
 extern const unsigned recomp_table_count;
 
-extern uint8_t *MEM;           /* basis ruang alamat guest 4 GB */
+/* Basis ruang alamat guest 4 GB. Diisi sekali (rt_host.c) sebelum kode guest jalan. Untuk berkas hasil
+   rekompilasi (RECOMP_CODE) dinyatakan const: tanpa itu kompiler memuat ulang MEM sesudah setiap tulis
+   memori guest. */
+#ifdef RECOMP_CODE
+extern uint8_t *const MEM;
+#else
+extern uint8_t *MEM;
+#endif
 void call_indirect(CPU *c, uint32_t target);
 /* panggil fungsi guest dari HLE: argumen r0..r3, memakai stack di bawah SP thread pemanggil (atau stack baru bila sp=0) */
 uint32_t rt_call_guest(uint32_t fn, const uint32_t *args, int nargs, uint32_t sp);

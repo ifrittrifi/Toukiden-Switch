@@ -374,47 +374,70 @@ void PipelineCache::read_pipeline_cache() {
     LOG_INFO("Pipeline cache read and loaded");
 }
 
-void PipelineCache::save_pipeline_cache() {
-    // first save the shader hashes
-    // do a copy for thread safety
+void PipelineCache::save_pipeline_cache(bool background) {
+    // only one writer at a time; saves are at least pipeline_cache_save_delay seconds apart
+    if (save_thread.joinable())
+        save_thread.join();
+
+    // do the copies on the calling (renderer) thread for thread safety
     std::vector<ShadersHash> shader_cache_copy;
     {
         std::lock_guard<std::mutex> guard(shaders_mutex);
         shader_cache_copy = state.shaders_cache_hashs;
     }
-    renderer::save_shaders_cache_hashs(state, shader_cache_copy);
+    std::vector<uint64_t> pipeline_hashes;
+    pipeline_hashes.reserve(pipelines.size());
+    for (auto &[hash, _] : pipelines)
+        pipeline_hashes.push_back(hash);
 
-    const std::vector<uint8_t> pipeline_data = state.device.getPipelineCacheData(pipeline_cache);
-    if (pipeline_data.empty())
-        // No pipeline was created
-        return;
+    auto write_files = [this, shader_cache_copy = std::move(shader_cache_copy), pipeline_hashes = std::move(pipeline_hashes)]() mutable {
+        try {
+            // first save the shader hashes
+            renderer::save_shaders_cache_hashs(state, shader_cache_copy);
 
-    const std::string pipeline_cache_name = fmt::format("pipeline-cache-vk{}.dat", shader::CURRENT_VERSION);
-    const fs::path path = state.shaders_path / pipeline_cache_name;
+            const std::vector<uint8_t> pipeline_data = state.device.getPipelineCacheData(pipeline_cache);
+            if (pipeline_data.empty())
+                // No pipeline was created
+                return;
 
-    std::ofstream pipeline_cache_file(path, std::ios::out | std::ios::binary | std::ios::trunc);
-    if (!pipeline_cache_file.is_open())
-        return;
+            const std::string pipeline_cache_name = fmt::format("pipeline-cache-vk{}.dat", shader::CURRENT_VERSION);
+            const fs::path path = state.shaders_path / pipeline_cache_name;
 
-    LOG_INFO("Saving pipeline cache...");
+            std::ofstream pipeline_cache_file(path, std::ios::out | std::ios::binary | std::ios::trunc);
+            if (!pipeline_cache_file.is_open())
+                return;
 
-    // first save the hashes of all pipelines
-    auto write_integer = [&]<typename T>(T val) {
-        pipeline_cache_file.write(reinterpret_cast<const char *>(&val), sizeof(T));
+            LOG_INFO("Saving pipeline cache...");
+
+            // first save the hashes of all pipelines
+            auto write_integer = [&]<typename T>(T val) {
+                pipeline_cache_file.write(reinterpret_cast<const char *>(&val), sizeof(T));
+            };
+            write_integer(pipeline_cache_magic);
+            write_integer(pipeline_hashes.size());
+            for (const uint64_t hash : pipeline_hashes) {
+                write_integer(hash);
+            }
+
+            // then save the cache
+            pipeline_cache_file.write(reinterpret_cast<const char *>(pipeline_data.data()), pipeline_data.size());
+            pipeline_cache_file.close();
+            LOG_INFO("Pipeline cache saved");
+        } catch (const std::exception &e) {
+            LOG_WARN("Pipeline cache not saved: {}", e.what());
+        }
     };
-    write_integer(pipeline_cache_magic);
-    write_integer(pipelines.size());
-    for (auto &[hash, _] : pipelines) {
-        write_integer(hash);
-    }
 
-    // then save the cache
-    pipeline_cache_file.write(reinterpret_cast<const char *>(pipeline_data.data()), pipeline_data.size());
-    pipeline_cache_file.close();
-    LOG_INFO("Pipeline cache saved");
+    if (background)
+        save_thread = std::thread(std::move(write_files));
+    else
+        write_files();
 }
 
 void PipelineCache::cleanup() {
+    if (save_thread.joinable())
+        save_thread.join();
+
     // stop threads
     if (use_async_compilation)
         set_async_compilation(false);

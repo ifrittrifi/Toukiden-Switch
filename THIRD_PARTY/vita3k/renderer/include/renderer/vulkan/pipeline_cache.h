@@ -77,6 +77,8 @@ private:
     static constexpr int pipeline_cache_save_delay = 15;
 
     vk::PipelineCache pipeline_cache;
+    // writes the cache to disk without stalling the renderer thread (SD card writes are slow)
+    std::thread save_thread;
 
     // first index: 0 if color is backed by memory, 1 otherwise
     // second index: 1 if depth-stencil is force loaded, 0 otherwise
@@ -126,11 +128,15 @@ public:
     vk::PipelineLayout pipeline_layouts[17][17] = {};
 
     PipelineCache(VKState &state);
+    ~PipelineCache() {
+        if (save_thread.joinable())
+            save_thread.join();
+    }
     void init(bool support_rasterized_order_access);
     void cleanup();
 
     void read_pipeline_cache();
-    void save_pipeline_cache();
+    void save_pipeline_cache(bool background = false);
 
     vk::RenderPass retrieve_render_pass(vk::Format format, bool force_load, bool force_store, bool is_color_transient, bool no_color = false);
     vk::RenderPass retrieve_mask_render_pass();

@@ -30,6 +30,7 @@ for f in $CXXSRC $CSRC; do echo "$f"; done | xargs -P"$(nproc)" -I{} sh -c '
   n=$(echo {} | sed "s|/|_|g")
   case {} in *.c|*.S) cc="aarch64-none-elf-gcc -std=gnu11";; *) cc="aarch64-none-elf-g++ -std=gnu++23";; esac
   case {} in */TOOLS/recomp/hle/*|*/PLATFORM/switch/*) opt=-O1;; *) opt=-O2;; esac   # coroutine/TLS tetap -O1
+  case {} in */recomp_*_[0-9][0-9][0-9].c) opt="$opt -DRECOMP_CODE";; esac   # kode guest: MEM const (recomp_cpu.h)
   if $cc $opt -fno-strict-aliasing -fwrapv -w -fmax-errors=8 $ARCH $INC -c {} -o "$B/obj/$n.o" 2> "$B/err/$n.log"; then rm "$B/err/$n.log"; fi'
 ok=$(find "$B/obj" -name '*.o' | wc -l); gagal=$(find "$B/err" -name '*.log' | wc -l)
 {
