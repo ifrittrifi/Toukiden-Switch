@@ -36,6 +36,7 @@ static struct { const char *key; int value, group; const char *note; } config[] 
     { "zcull", 1, PERFORMANCE, "Vulkan: ZCULL (penolakan depth awal di GPU); false = kembali ke clear depth lewat transfer" },
     { "async_pipeline", 1, PERFORMANCE, "Vulkan: kompilasi pipeline di latar (tanpa tersendat; objek baru bisa telat tampil beberapa frame)" },
     { "perf_report", 1, PERFORMANCE, "Vulkan: log [perf] tiap 600 frame (fps, draw, tunggu fence) + catat lonjakan > 70 ms" },
+    { "profil_pc", 0, DIAGNOSTICS, "sampel PC tiap 2 ms ([prof]); memperlambat game, hanya untuk analisis performa" },
     { "log_io", 0, DIAGNOSTICS, "catat pembukaan file (memperlambat loading)" },
     { "log_net", 0, DIAGNOSTICS, "catat panggilan jaringan" },
 };
@@ -214,13 +215,15 @@ void __malloc_lock(struct _reent *r) {
 }
 void __malloc_unlock(struct _reent *r) { (void)r; rmutexUnlock(&heap_lock); }
 
-/* ---- pengambil sampel PC (diagnostik, hanya bila ada berkas profil.txt): thread mana memakai CPU di fungsi apa ----
+/* ---- pengambil sampel PC (diagnostik, hanya bila profil_pc): thread mana memakai CPU di fungsi apa ----
    Sebuah thread latar menghentikan sebentar thread game / renderer tiap ~2 ms, membaca PC-nya, lalu melanjutkannya.
    Tiap 600 frame, PC dipetakan ke nama fungsi lewat romfs:/symbols.txt dan 12 teratas ditulis sebagai [prof]. */
 void switch_setup(void);
-#define PROF_SLOTS 6
-#define PROF_MAX 20000
+#define PROF_SLOTS 5     /* nama thread berbeda yang dilacak */
+#define PROF_THREADS 10  /* thread yang disampel tiap putaran (CThread ada beberapa) */
+#define PROF_MAX 24000
 static u64 prof_pc[PROF_SLOTS][PROF_MAX];
+static u64 prof_caller[PROF_SLOTS][PROF_MAX][3];   /* alamat kembali: lr, lalu dua frame di atasnya (lewat frame pointer) */
 static unsigned prof_n[PROF_SLOTS];
 static char prof_name[PROF_SLOTS][32];
 static Mutex prof_lock;
@@ -235,10 +238,10 @@ static void prof_sampler(void *arg) {
     (void)arg;
     for (;;) {
         svcSleepThread(2000000ull);
-        Handle handles[PROF_SLOTS]; char names[PROF_SLOTS][32]; int count = 0;
+        Handle handles[PROF_THREADS]; char names[PROF_THREADS][32]; int count = 0;
         mutexLock(&tracked_lock);
-        for (unsigned i = 0; i < tracked_count && count < PROF_SLOTS; i++)
-            if (prof_wanted(tracked[i].name)) { handles[count] = tracked[i].handle; snprintf(names[count], 32, "%s", tracked[i].name); count++; }
+        for (unsigned i = 0; i < tracked_count && count < PROF_THREADS; i++)
+            if (prof_wanted(tracked[i].name)) { handles[count] = tracked[i].handle; snprintf(names[count], 32, "%s", tracked[i].name[0] ? tracked[i].name : "tanpa-nama"); count++; }
         mutexUnlock(&tracked_lock);
         for (int k = 0; k < count; k++) {
             ThreadContext ctx;
@@ -252,7 +255,19 @@ static void prof_sampler(void *arg) {
             int slot = -1;
             for (int j = 0; j < PROF_SLOTS; j++) if (prof_name[j][0] && !strcmp(prof_name[j], names[k])) slot = j;
             for (int j = 0; slot < 0 && j < PROF_SLOTS; j++) if (!prof_name[j][0]) { snprintf(prof_name[j], 32, "%s", names[k]); slot = j; }
-            if (slot >= 0 && prof_n[slot] < PROF_MAX) prof_pc[slot][prof_n[slot]++] = ctx.pc.x;
+            if (slot >= 0 && prof_n[slot] < PROF_MAX) {
+                u64 *c = prof_caller[slot][prof_n[slot]];
+                c[0] = ctx.lr; c[1] = c[2] = 0;
+                u64 fp = ctx.fp, sp = ctx.sp;
+                for (int d = 1; d < 3; d++) {   /* hanya ikuti frame pointer yang jelas berada di stack thread itu */
+                    if (fp & 15 || fp < sp || fp - sp > 0x80000) break;
+                    c[d] = ((u64 *)fp)[1];
+                    const u64 up = ((u64 *)fp)[0];
+                    if (up <= fp) break;
+                    fp = up;
+                }
+                prof_pc[slot][prof_n[slot]++] = ctx.pc.x;
+            }
             mutexUnlock(&prof_lock);
         }
     }
@@ -304,7 +319,8 @@ static void prof_report(void) {
         char name[32]; unsigned n;
         mutexLock(&prof_lock);
         snprintf(name, sizeof name, "%s", prof_name[slot]); n = prof_n[slot];
-        memcpy(copy, prof_pc[slot], n * sizeof(u64)); prof_n[slot] = 0;
+        memcpy(copy, prof_pc[slot], n * sizeof(u64));
+        static u64 caller_copy[PROF_MAX][3]; memcpy(caller_copy, prof_caller[slot], n * sizeof caller_copy[0]); prof_n[slot] = 0;
         mutexUnlock(&prof_lock);
         if (!name[0] || n < 50) continue;
         if (prof_syms_state < 0) { fprintf(stderr, "[prof] %s: %u sampel, symbols.txt tidak terbaca\n", name, n); continue; }
@@ -320,6 +336,26 @@ static void prof_report(void) {
             counts[best] = 0;
         }
         fprintf(stderr, "%s\n", line);
+        /* siapa yang memanggil fungsi tunggu: kelompokkan sampel svc*Wait/Arbitrate/Sleep/SendSyncRequest (IPC) menurut rantai pemanggil */
+        if (strcmp(name, "renderer")) {
+            enum { MAXG = 96 };
+            struct { int a, b, c, k; unsigned cnt; } g[MAXG]; int ng = 0;
+            for (unsigned i = 0; i < n; i++) {
+                int k = prof_find(copy[i]);
+                if (k < 0 || (strncmp(prof_syms[k].name, "svcWait", 7) && strncmp(prof_syms[k].name, "svcArbitrateLock", 16) && strncmp(prof_syms[k].name, "svcSleep", 8) && strncmp(prof_syms[k].name, "svcSendSync", 11))) continue;
+                int a = prof_find(caller_copy[i][0]), b = caller_copy[i][1] ? prof_find(caller_copy[i][1]) : -2, c = caller_copy[i][2] ? prof_find(caller_copy[i][2]) : -2;
+                int j; for (j = 0; j < ng; j++) if (g[j].k == k && g[j].a == a && g[j].b == b && g[j].c == c) break;
+                if (j == ng) { if (ng == MAXG) continue; g[ng].a = a; g[ng].b = b; g[ng].c = c; g[ng].k = k; g[ng].cnt = 0; ng++; }
+                g[j].cnt++;
+            }
+            for (int top = 0; top < 6; top++) {
+                int best = -1; for (int j = 0; j < ng; j++) if (g[j].cnt && (best < 0 || g[j].cnt > g[best].cnt)) best = j;
+                if (best < 0) break;
+#define PN(x) ((x) == -2 ? "-" : (x) < 0 ? "?" : prof_syms[x].name)
+                fprintf(stderr, "[prof-tunggu] %.12s %.1f%% %.28s <- %.40s <- %.40s <- %.40s\n", name, 100.0 * g[best].cnt / n, prof_syms[g[best].k].name, PN(g[best].a), PN(g[best].b), PN(g[best].c));
+                g[best].cnt = 0;
+            }
+        }
     }
 }
 
@@ -382,8 +418,8 @@ void switch_setup(void) {
     }
     setenv("SENRAN_ASSETS", "romfs:/", 1);
     track_thread("utama");
-    if (access(BASE "/profil.txt", F_OK) == 0 && R_SUCCEEDED(threadCreate(&prof_thread_handle, prof_sampler, NULL, NULL, 0x8000, 0x3B, -2))) threadStart(&prof_thread_handle);
     load_config();
+    if (switch_config("profil_pc") && R_SUCCEEDED(threadCreate(&prof_thread_handle, prof_sampler, NULL, NULL, 0x8000, 0x3B, -2))) threadStart(&prof_thread_handle);
     if (switch_config("log_io")) setenv("SENRAN_TRACE_IO", "1", 1);
     if (switch_config("log_net")) setenv("SENRAN_TRACE_NET", "1", 1);
 #ifdef SENRAN_VULKAN

@@ -14,4 +14,4 @@ Belum ada angka dari Switch. Ukur dulu, baru optimalkan.
 - GPU naik dua tingkat (handheld 460,8 MHz).
 - `parallel` dan `scene_stream` dihapus (permintaan pengguna: layar berkedip).
 - Jalur cepat tanpa `pthread_once` di HLE thread.
-- Profiler (`profil.txt`) kini juga memantau `utama`, `FrameStepLoop`, dan thread tanpa nama.
+- Profiler (`profil_pc=true` di config.ini, dengan rantai pemanggil) memantau `utama`, `FrameStepLoop`, dan thread tanpa nama.
