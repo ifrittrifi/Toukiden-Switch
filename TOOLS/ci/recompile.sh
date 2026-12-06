@@ -24,6 +24,9 @@ for m in libc libfiber libult libsystemgesture eboot; do
     llvm-objdump -d --triple=thumbv7a-none-eabi --mcpu=cortex-a9 --mattr=+neon,+vfp3,+fp16 $stop "$W/w_$m/linked.elf" > "$W/w_$m/raw.s"
     if [ "$m" = libfiber ]; then
         python3 "$R/TOOLS/recomp/armrecomp.py" "$W/w_$m" "$W/o_$m" --override 80508000,80508064,80508098,805080B0,805080E4 --setjmp 80508098
+    elif [ "$m" = eboot ]; then
+        # cheat no_craft_material (hle_cheat.c): punya bahan, kekurangan bahan, buang bahan (PCSE00940)
+        python3 "$R/TOOLS/recomp/armrecomp.py" "$W/w_$m" "$W/o_$m" --hook 811526F6,81152786,811522BE
     else
         python3 "$R/TOOLS/recomp/armrecomp.py" "$W/w_$m" "$W/o_$m"
     fi

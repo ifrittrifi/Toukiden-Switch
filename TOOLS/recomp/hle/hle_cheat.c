@@ -1,4 +1,4 @@
-/* hle_cheat.c — cheat unlimited_money (config.ini, bawaan false).
+/* hle_cheat.c — cheat unlimited_money dan no_craft_material (config.ini, bawaan false).
    Zeni ada di dua tempat dalam save Toukiden 2: ringkasan (0x6F) dan data pemain (0x41EEB), u32 little-endian,
    tidak sejajar. Empat byte terakhir berkas = jumlah semua byte sebelumnya. Nilai diisi setiap kali berkas save
    dibuka untuk dibaca, jadi zeni kembali ke nominal itu tiap save dimuat (bukan dikunci saat bermain). */
@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <sys/stat.h>
+#include "recomp_cpu.h"
 
 #define SAVE_SIZE 497875u
 static const uint32_t money_at[2] = { 0x6F, 0x41EEB };
@@ -64,4 +65,37 @@ void hle_cheat_on_read(const char *path) {
         fprintf(stderr, "[cheat] zeni %u -> %u di %s%s\n", before, money, path, ok ? "" : " (GAGAL ditulis)");
     }
     free(data);
+}
+
+/* no_craft_material: tiga fungsi inventaris diberi kait di awal (armrecomp.py --hook). Jawabannya diubah hanya bila
+   pemanggilnya fungsi tempa (c->r[14] = alamat kembali), jadi bagian lain game tetap menghitung dan memakai item
+   seperti biasa. Rentang = batas fungsi pemanggil di eboot PCSE00940. */
+static const uint32_t craft_code[][2] = {
+    { 0x8116BF92, 0x8116CE50 },  /* empat pemeriksaan "bisa dibuat?" (berurutan) */
+    { 0x812EC49E, 0x812EC87C },  /* dialog bahan pengganti */
+    { 0x812ED002, 0x812ED622 },  /* pelaksanaan: material dipotong di sini */
+    { 0x812F1B04, 0x812F1EE2 },
+    { 0x812F2954, 0x812F2F4E },
+    { 0x812FB808, 0x812FBC7C },
+    { 0x812FCB78, 0x812FD000 },
+};
+
+int hle_cheat_hook(CPU *c, uint32_t fn) {
+    static int active = -1;
+    if (active < 0) {
+        const char *setting = getenv("SENRAN_CHEAT_NOMATERIAL");
+        active = setting && *setting == '1';
+        if (active) fprintf(stderr, "[cheat] no_craft_material aktif\n");
+    }
+    if (!active) return 0;
+    const uint32_t from = c->r[14] & ~1u;
+    unsigned i = 0;
+    while (i < sizeof craft_code / sizeof craft_code[0] && !(from > craft_code[i][0] && from <= craft_code[i][1])) i++;
+    if (i == sizeof craft_code / sizeof craft_code[0]) return 0;
+    switch (fn) {
+    case 0x811526F6: c->r[0] = 1; return 1;  /* punya cukup bahan? ya */
+    case 0x81152786: c->r[0] = 0; return 1;  /* kekurangan bahan: 0 */
+    case 0x811522BE: return 1;               /* buang bahan: dilewati */
+    default: return 0;
+    }
 }

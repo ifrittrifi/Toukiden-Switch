@@ -63,6 +63,7 @@ static int old_controls = 0;          /* r3=demon: berkas dari pemetaan lama (ZL
 int switch_config_r3_run(void) { return r3_run; }
 #define ZENI_MAKS 9999999L
 static long unlimited_money = -1;   /* config.ini unlimited_money=false|angka; -1 = mati */
+static int no_craft_material = 0;   /* config.ini no_craft_material=true|false */
 
 int switch_config(const char *key) {
     for (unsigned i = 0; i < CONFIG_COUNT; i++)
@@ -95,6 +96,8 @@ static void write_config(void) {
     fprintf(f, "# false = mati, atau angka 0 sampai 9999999 = zeni diisi sebesar itu tiap save dimuat\n");
     if (unlimited_money < 0) fprintf(f, "unlimited_money=false\n");
     else fprintf(f, "unlimited_money=%ld\n", unlimited_money);
+    fprintf(f, "# true = tempa/upgrade equipment di blacksmith tanpa butuh dan tanpa memotong material\n");
+    fprintf(f, "no_craft_material=%s\n", no_craft_material ? "true" : "false");
     fprintf(f, "\n# ===== CONTROLS =====\n# ZL dan ZR: l, r, triangle, circle, cross, square, lock, run, atau demon\n# demon = demon hand (sentuh layar), run = sentuh ikon lari di layar; berlaku selama ditahan\n# lock = selama ditahan, serangan Y/X/A tetap dianggap ditekan walau jari sudah dilepas; tekan tombol yang sama lagi untuk melepasnya\n");
     for (int i = 0; i < 2; i++) fprintf(f, "%s=%s\n", trigger_key[i], vita_button[trigger_button[i]].name);
     fprintf(f, "# R3 (tekan stik kanan): run = lari (sentuh ikon lari), off = tidak ada\nr3=%s\n", r3_run ? "run" : "off");
@@ -103,7 +106,7 @@ static void write_config(void) {
 
 static void load_config(void) {
     unsigned char seen[CONFIG_COUNT] = { 0 };
-    int seen_resolution = 0, seen_money = 0, old_format = 0, seen_trigger[2] = { 0, 0 };
+    int seen_resolution = 0, seen_money = 0, seen_material = 0, old_format = 0, seen_trigger[2] = { 0, 0 };
     FILE *f = fopen(BASE "/config.ini", "r");
     if (f) {
         char line[128], key[64], text[16];
@@ -122,6 +125,13 @@ static void load_config(void) {
                 if (!strcasecmp(text, "false")) unlimited_money = -1;
                 else if (end == text || *end || v < 0) fprintf(stderr, "[config] unlimited_money=%s tidak dikenali, cheat mati\n", text);
                 else unlimited_money = v > ZENI_MAKS ? ZENI_MAKS : v;
+                continue;
+            }
+            if (!strcmp(key, "no_craft_material")) {
+                const int value = parse_bool(text);
+                seen_material = 1;
+                if (value < 0) fprintf(stderr, "[config] no_craft_material=%s tidak dikenali, cheat mati\n", text);
+                else no_craft_material = value;
                 continue;
             }
             if (!strcmp(key, "r3")) { r3_run = strcasecmp(text, "off") != 0; old_controls = !strcasecmp(text, "demon"); seen_r3 = 1; continue; }
@@ -160,7 +170,7 @@ static void load_config(void) {
        Berkas yang sempat memakai l3= sudah berisi zl=demon. */
     if (f && (old_controls || !seen_r3) && (trigger_button[0] == 0 || trigger_button[0] == 7)) trigger_button[0] = 8;
     old_format |= old_controls;
-    int incomplete = !seen_resolution || !seen_trigger[0] || !seen_trigger[1] || !seen_r3 || !seen_money;
+    int incomplete = !seen_resolution || !seen_trigger[0] || !seen_trigger[1] || !seen_r3 || !seen_money || !seen_material;
     for (unsigned i = 0; i < CONFIG_COUNT; i++) incomplete |= !seen[i];
     if (!f || incomplete || old_format) write_config();
     for (unsigned i = 0; i < CONFIG_COUNT; i++) fprintf(stderr, "[config] %s=%s\n", config[i].key, config[i].value ? "true" : "false");
@@ -175,6 +185,9 @@ static void load_config(void) {
     } else {
         unsetenv("SENRAN_CHEAT_MONEY");
     }
+    fprintf(stderr, "[config] no_craft_material=%s\n", no_craft_material ? "true" : "false");
+    if (no_craft_material) setenv("SENRAN_CHEAT_NOMATERIAL", "1", 1);
+    else unsetenv("SENRAN_CHEAT_NOMATERIAL");
 }
 
 /* Hanya memori (EMC) yang dinaikkan; CPU/GPU tetap. Sesi dibiarkan terbuka sampai proses selesai. */

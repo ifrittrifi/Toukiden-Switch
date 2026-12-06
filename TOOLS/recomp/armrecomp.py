@@ -1287,12 +1287,15 @@ def main():
     ap.add_argument("work"); ap.add_argument("out")
     ap.add_argument("--override", default="", help="alamat hex dipisah koma: fungsi diimplementasi manual di runtime")
     ap.add_argument("--setjmp", default="", help="alamat hex fungsi simpan-konteks (pemanggilnya dibungkus setjmp)")
+    ap.add_argument("--hook", default="", help="alamat hex dipisah koma: hle_cheat_hook dipanggil di awal fungsi; bukan 0 = fungsi dilewati")
     a = ap.parse_args()
     work, outd = a.work, a.out
     os.makedirs(outd, exist_ok=True)
     ctx = Ctx(work)
     overrides = {int(x, 16) for x in a.override.split(",") if x}
     ctx.setjmp_fns = {int(x, 16) for x in a.setjmp.split(",") if x}
+    hooks = {int(x, 16) for x in a.hook.split(",") if x}
+    hooked = set()
     mod = ctx.modname
     per = 400
     stats = collections.Counter()
@@ -1316,6 +1319,13 @@ def main():
         if code is None:
             stats["arm_skip"] += 1
             continue
+        if start in hooks:
+            head = f"void f_{start:08X}(CPU *c) {{\n"
+            if not code.startswith(head):
+                raise SystemExit(f"hook {start:08X}: bentuk fungsi tidak dikenal")
+            code = (f"int hle_cheat_hook(CPU *c, uint32_t fn);\n{head}"
+                    f"  if (hle_cheat_hook(c, 0x{start:08X}u)) return;\n{code[len(head):]}")
+            hooked.add(start)
         lifted.append(fn.start)
         if fn.unimpl:
             stats["fn_partial"] += 1
@@ -1327,6 +1337,8 @@ def main():
         if len(chunk) == per:
             flush()
     flush()
+    if hooks - hooked:
+        raise SystemExit("hook tidak terpasang: " + ", ".join(f"{x:08X}" for x in sorted(hooks - hooked)))
     with open(os.path.join(outd, f"entries_{mod}.tsv"), "w") as f:
         for ad in sorted(set(lifted) | ctx.extern_fns):
             f.write(f"{ad:08X}\t{'override' if ad in overrides else 'fn'}\n")
