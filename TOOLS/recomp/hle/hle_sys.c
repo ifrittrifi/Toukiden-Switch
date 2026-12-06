@@ -19,6 +19,8 @@ void hlen_sceSysmoduleUnloadModule(CPU *c) { for (int i = 0; i < nloaded; i++) i
 void hlen_sceSysmoduleIsLoaded(CPU *c) { uint32_t id = c->r[0]; c->r[0] = 0x805A1001u; for (int i = 0; i < nloaded; i++) if (loaded[i] == id) c->r[0] = 0; } /* SCE_SYSMODULE_ERROR_UNLOADED */
 
 /* ctrl */
+void hle_scan_poll(uint32_t buttons);   /* hle_scan.c */
+static int hle_scan_enabled(void) { static int on = -1; if (on < 0) on = getenv("SENRAN_MEMSCAN") != NULL; return on; }
 static uint32_t ctrl_mode;
 #ifdef __SWITCH__
 void switch_input_poll(void);
@@ -29,6 +31,7 @@ void hlen_sceCtrlReadBufferPositive(CPU *c) {   /* (port, SceCtrlData*, count) â
 #ifdef __SWITCH__
     switch_input_poll();
 #endif
+    if (hle_scan_enabled()) hle_scan_poll(hle_input_state.buttons);
     struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
     uint64_t us = (uint64_t)ts.tv_sec * 1000000u + ts.tv_nsec / 1000;
     for (int i = 0; i < n; i++) {

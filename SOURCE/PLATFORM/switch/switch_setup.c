@@ -66,6 +66,7 @@ static long unlimited_money = -1;   /* config.ini unlimited_money=false|angka; -
 static int no_craft_material = 0;   /* config.ini no_craft_material=true|false */
 static int unlock_all_equipment = 0;   /* config.ini unlock_all_equipment=true|false */
 static int unlock_all_mitama = 0;   /* config.ini unlock_all_mitama=true|false */
+static int memory_scan = 0;   /* config.ini memory_scan=true|false (alat pencari nilai, diagnostik) */
 static int max_mitama_skill = 0;   /* config.ini max_mitama_skill=true|false */
 
 int switch_config(const char *key) {
@@ -107,6 +108,8 @@ static void write_config(void) {
     fprintf(f, "unlock_all_mitama=%s\n", unlock_all_mitama ? "true" : "false");
     fprintf(f, "# true = semua skill dan tingkat Mitama yang dimiliki dinaikkan ke 3 saat save dimuat (baru tersimpan kalau kamu menyimpan game)\n");
     fprintf(f, "max_mitama_skill=%s\n", max_mitama_skill ? "true" : "false");
+    fprintf(f, "# true = alat pencari nilai memori (diagnostik): tekan L3 + minus sebelum dan sesudah memakai sesuatu, hasil ada di debug.log\n");
+    fprintf(f, "memory_scan=%s\n", memory_scan ? "true" : "false");
     fprintf(f, "\n# ===== CONTROLS =====\n# ZL dan ZR: l, r, triangle, circle, cross, square, lock, run, atau demon\n# demon = demon hand (sentuh layar), run = sentuh ikon lari di layar; berlaku selama ditahan\n# lock = selama ditahan, serangan Y/X/A tetap dianggap ditekan walau jari sudah dilepas; tekan tombol yang sama lagi untuk melepasnya\n");
     for (int i = 0; i < 2; i++) fprintf(f, "%s=%s\n", trigger_key[i], vita_button[trigger_button[i]].name);
     fprintf(f, "# R3 (tekan stik kanan): run = lari (sentuh ikon lari), off = tidak ada\nr3=%s\n", r3_run ? "run" : "off");
@@ -115,7 +118,7 @@ static void write_config(void) {
 
 static void load_config(void) {
     unsigned char seen[CONFIG_COUNT] = { 0 };
-    int seen_resolution = 0, seen_money = 0, seen_material = 0, seen_unlock = 0, seen_mitama = 0, seen_mskill = 0, old_format = 0, seen_trigger[2] = { 0, 0 };
+    int seen_resolution = 0, seen_money = 0, seen_material = 0, seen_unlock = 0, seen_mitama = 0, seen_mskill = 0, seen_scan = 0, old_format = 0, seen_trigger[2] = { 0, 0 };
     FILE *f = fopen(BASE "/config.ini", "r");
     if (f) {
         char line[128], key[64], text[16];
@@ -164,6 +167,12 @@ static void load_config(void) {
                 else max_mitama_skill = value;
                 continue;
             }
+            if (!strcmp(key, "memory_scan")) {
+                const int value = parse_bool(text);
+                seen_scan = 1;
+                if (value >= 0) memory_scan = value;
+                continue;
+            }
             if (!strcmp(key, "r3")) { r3_run = strcasecmp(text, "off") != 0; old_controls = !strcasecmp(text, "demon"); seen_r3 = 1; continue; }
             if (!strcmp(key, "zl") || !strcmp(key, "zr")) {
                 const int side = key[1] == 'r';
@@ -200,7 +209,7 @@ static void load_config(void) {
        Berkas yang sempat memakai l3= sudah berisi zl=demon. */
     if (f && (old_controls || !seen_r3) && (trigger_button[0] == 0 || trigger_button[0] == 7)) trigger_button[0] = 8;
     old_format |= old_controls;
-    int incomplete = !seen_resolution || !seen_trigger[0] || !seen_trigger[1] || !seen_r3 || !seen_money || !seen_material || !seen_unlock || !seen_mitama || !seen_mskill;
+    int incomplete = !seen_resolution || !seen_trigger[0] || !seen_trigger[1] || !seen_r3 || !seen_money || !seen_material || !seen_unlock || !seen_mitama || !seen_mskill || !seen_scan;
     for (unsigned i = 0; i < CONFIG_COUNT; i++) incomplete |= !seen[i];
     if (!f || incomplete || old_format) write_config();
     for (unsigned i = 0; i < CONFIG_COUNT; i++) fprintf(stderr, "[config] %s=%s\n", config[i].key, config[i].value ? "true" : "false");
@@ -227,6 +236,9 @@ static void load_config(void) {
     fprintf(stderr, "[config] max_mitama_skill=%s\n", max_mitama_skill ? "true" : "false");
     if (max_mitama_skill) setenv("SENRAN_CHEAT_MITAMASKILL", "1", 1);
     else unsetenv("SENRAN_CHEAT_MITAMASKILL");
+    fprintf(stderr, "[config] memory_scan=%s\n", memory_scan ? "true" : "false");
+    if (memory_scan) setenv("SENRAN_MEMSCAN", "1", 1);
+    else unsetenv("SENRAN_MEMSCAN");
 }
 
 /* Hanya memori (EMC) yang dinaikkan; CPU/GPU tetap. Sesi dibiarkan terbuka sampai proses selesai. */

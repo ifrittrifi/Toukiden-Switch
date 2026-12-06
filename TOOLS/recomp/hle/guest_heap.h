@@ -7,6 +7,7 @@ uint32_t gheap_malloc(GHeap *h, uint32_t size);
 uint32_t gheap_memalign(GHeap *h, uint32_t align, uint32_t size);
 void gheap_free(GHeap *h, uint32_t p);
 uint32_t gheap_usable(GHeap *h, uint32_t p);
+void gheap_each_used(GHeap *h, void (*fn)(uint32_t user, uint32_t size, void *arg), void *arg);
 
 /* Tata letak ruang alamat guest (pilihan runtime, bukan dari Vita):
    0x81000000–0x81CF8BE8  image eboot (kode, rodata, data, bss; versi lama berakhir di 0x81C6C5E8)

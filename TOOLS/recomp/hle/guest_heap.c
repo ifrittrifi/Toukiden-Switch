@@ -98,3 +98,15 @@ void gheap_free(GHeap *h, uint32_t p) {
 }
 
 uint32_t gheap_usable(GHeap *h, uint32_t p) { (void)h; return (G32(p - HDR) & ~1u) - HDR; }
+
+/* menelusuri blok terpakai (untuk alat pencari nilai hle_scan.c) */
+void gheap_each_used(GHeap *h, void (*fn)(uint32_t user, uint32_t size, void *arg), void *arg) {
+    pthread_mutex_lock(&h->lock);
+    for (uint32_t b = h->base; b + HDR < h->end; ) {
+        uint32_t w = G32(b), sz = w & ~1u;
+        if (sz < HDR || b + sz > h->end) break;
+        if (w & 1) fn(b + HDR, sz - HDR, arg);
+        b += sz;
+    }
+    pthread_mutex_unlock(&h->lock);
+}
