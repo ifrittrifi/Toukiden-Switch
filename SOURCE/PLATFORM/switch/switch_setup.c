@@ -105,7 +105,7 @@ static void write_config(void) {
     fprintf(f, "unlock_all_equipment=%s\n", unlock_all_equipment ? "true" : "false");
     fprintf(f, "# true = Mitama yang belum dimiliki ditambahkan ke save saat dimuat (baru tersimpan kalau kamu menyimpan game)\n");
     fprintf(f, "unlock_all_mitama=%s\n", unlock_all_mitama ? "true" : "false");
-    fprintf(f, "# true = tingkat dan level skill Mitama yang dimiliki dinaikkan ke maksimal (3) saat save dimuat (baru tersimpan kalau kamu menyimpan game)\n");
+    fprintf(f, "# true = semua skill dan tingkat Mitama yang dimiliki dinaikkan ke 3 saat save dimuat (baru tersimpan kalau kamu menyimpan game)\n");
     fprintf(f, "max_mitama_skill=%s\n", max_mitama_skill ? "true" : "false");
     fprintf(f, "\n# ===== CONTROLS =====\n# ZL dan ZR: l, r, triangle, circle, cross, square, lock, run, atau demon\n# demon = demon hand (sentuh layar), run = sentuh ikon lari di layar; berlaku selama ditahan\n# lock = selama ditahan, serangan Y/X/A tetap dianggap ditekan walau jari sudah dilepas; tekan tombol yang sama lagi untuk melepasnya\n");
     for (int i = 0; i < 2; i++) fprintf(f, "%s=%s\n", trigger_key[i], vita_button[trigger_button[i]].name);

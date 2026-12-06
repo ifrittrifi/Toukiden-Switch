@@ -48,7 +48,8 @@ static unsigned unlock_mitama(uint8_t *data) {
     return added;
 }
 
-/* byte 0 (tingkat, 1-3) dan byte 1-8 (level skill, 0-3) Mitama yang dimiliki naik ke 3; skill yang masih 0 dibiarkan */
+/* Mitama yang dimiliki (byte 0 dan byte 9 terisi): byte 0 (tingkat, 1-3) dan byte 1-8 (level skill, 0-3) semuanya jadi 3.
+   Mitama yang sudah maksimal di save (mis. Nene, Iyo) memakai kesembilan byte itu, jadi 0 dianggap belum dipelajari. */
 static unsigned max_mitama_skill(uint8_t *data) {
     unsigned changed = 0;
     for (unsigned k = 0; k < MITAMA_COUNT; k++) {
@@ -56,7 +57,7 @@ static unsigned max_mitama_skill(uint8_t *data) {
         if (!record[0] || !record[9]) continue;
         unsigned before = changed;
         for (unsigned j = 0; j < 9; j++)
-            if (record[j] && record[j] < 3) { record[j] = 3; changed = before + 1; }
+            if (record[j] != 3) { record[j] = 3; changed = before + 1; }
     }
     return changed;
 }
