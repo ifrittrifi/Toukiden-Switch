@@ -13,7 +13,7 @@ static int trace_io(void) { static int t = -1; if (__builtin_expect(t < 0, 0)) t
 
 #define A0 c->r[0]
 #define MAX_FILES 128
-static struct { uint32_t guest; FILE *f; } files[MAX_FILES];
+static struct { uint32_t guest; FILE *f; uint8_t *ov; } files[MAX_FILES];   /* ov = isi save yang dicurangi (hanya di memori) */
 static pthread_mutex_t files_lock = PTHREAD_MUTEX_INITIALIZER;
 static FILE *host_file(uint32_t g) {
 #ifdef VAR_SceLibc_DDF9BB09
@@ -23,30 +23,35 @@ static FILE *host_file(uint32_t g) {
     for (int i = 0; i < MAX_FILES; i++) if (files[i].f && files[i].guest == g) { r = files[i].f; break; }
     pthread_mutex_unlock(&files_lock); return r;
 }
-int hle_cheat_path(const char *path, char *out, size_t cap);   /* hle_cheat.c */
+uint8_t *hle_cheat_overlay(const char *path);   /* hle_cheat.c */
+void hle_cheat_patch(const uint8_t *overlay, uint64_t off, uint8_t *dst, size_t n);
 void hlen_fopen(CPU *c) {
     char p[1024]; hle_map_path(GSTR(c->r[0]), p, sizeof p);
-    if (!strcmp(GSTR(c->r[1]), "r") || !strcmp(GSTR(c->r[1]), "rb")) hle_cheat_path(p, p, sizeof p);
+    uint8_t *ov = (!strcmp(GSTR(c->r[1]), "r") || !strcmp(GSTR(c->r[1]), "rb")) ? hle_cheat_overlay(p) : NULL;
     FILE *f = fopen(p, GSTR(c->r[1]));
     if (trace_io()) fprintf(stderr, "[io] fopen %s (%s) -> %s\n", GSTR(c->r[0]), GSTR(c->r[1]), f ? "ok" : "gagal");
-    if (!f) { fprintf(stderr, "[io] gagal fopen %s\n", GSTR(c->r[0])); A0 = 0; return; }
+    if (!f) { free(ov); fprintf(stderr, "[io] gagal fopen %s\n", GSTR(c->r[0])); A0 = 0; return; }
     uint32_t g = gheap_malloc(&g_heap, 16);
     pthread_mutex_lock(&files_lock);
-    for (int i = 0; g && i < MAX_FILES; i++) if (!files[i].f) { files[i].guest = g; files[i].f = f; pthread_mutex_unlock(&files_lock); memset(MEM + g, 0, 16); A0 = g; return; }
+    for (int i = 0; g && i < MAX_FILES; i++) if (!files[i].f) { files[i].guest = g; files[i].f = f; files[i].ov = ov; pthread_mutex_unlock(&files_lock); memset(MEM + g, 0, 16); A0 = g; return; }
     pthread_mutex_unlock(&files_lock);
-    fclose(f); if (g) gheap_free(&g_heap, g); A0 = 0;
+    fclose(f); free(ov); if (g) gheap_free(&g_heap, g); A0 = 0;
 }
 void hlen_fclose(CPU *c) {
     uint32_t g = A0; FILE *f = NULL;
     pthread_mutex_lock(&files_lock);
-    for (int i = 0; i < MAX_FILES; i++) if (files[i].f && files[i].guest == g) { f = files[i].f; files[i].f = NULL; break; }
+    for (int i = 0; i < MAX_FILES; i++) if (files[i].f && files[i].guest == g) { f = files[i].f; free(files[i].ov); files[i].ov = NULL; files[i].f = NULL; break; }
     pthread_mutex_unlock(&files_lock);
     if (!f) { A0 = 0xFFFFFFFFu; return; }
     gheap_free(&g_heap, g); A0 = fclose(f) ? 0xFFFFFFFFu : 0;
 }
 void hlen_fread(CPU *c) {
-    FILE *f = host_file(c->r[3]); const uint32_t size = c->r[1], count = c->r[2];
-    A0 = (f && size) ? (uint32_t)(guest_fread_bytes(MEM + c->r[0], (size_t)size * count, f) / size) : 0;
+    FILE *f = host_file(c->r[3]); const uint32_t size = c->r[1], count = c->r[2], dst = c->r[0];
+    uint8_t *ov = NULL; long pos = 0;
+    if (f) { pthread_mutex_lock(&files_lock); for (int i = 0; i < MAX_FILES; i++) if (files[i].f == f) ov = files[i].ov; pthread_mutex_unlock(&files_lock); if (ov) pos = ftell(f); }
+    size_t got = (f && size) ? guest_fread_bytes(MEM + dst, (size_t)size * count, f) : 0;
+    if (ov && got && pos >= 0) hle_cheat_patch(ov, (uint64_t)pos, MEM + dst, got);
+    A0 = size ? (uint32_t)(got / size) : 0;
 }
 void hlen_fseek(CPU *c) { FILE *f = host_file(c->r[0]); A0 = (f && !fseek(f, (long)(int32_t)c->r[1], (int)c->r[2])) ? 0 : 0xFFFFFFFFu; }
 void hlen_ftell(CPU *c) { FILE *f = host_file(A0); A0 = f ? (uint32_t)ftell(f) : 0xFFFFFFFFu; }

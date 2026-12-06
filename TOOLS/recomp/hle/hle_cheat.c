@@ -1,5 +1,5 @@
 /* hle_cheat.c — cheat unlimited_money, unlock_all_mitama, max_mitama_skill, no_craft_material, dan unlock_all_equipment
-   (config.ini, bawaan false). Cheat save hanya hidup di memori sampai pemain menyimpan game (lihat hle_cheat_path).
+   (config.ini, bawaan false). Cheat save hanya hidup di memori sampai pemain menyimpan game (lihat hle_cheat_overlay).
    Zeni ada di dua tempat dalam save Toukiden 2: ringkasan (0x6F) dan data pemain (0x41EEB), u32 little-endian,
    tidak sejajar. Empat byte terakhir berkas = jumlah semua byte sebelumnya. Nilai diisi setiap kali save dimuat,
    bukan dikunci saat bermain. */
@@ -68,36 +68,23 @@ static uint32_t byte_sum(const uint8_t *data) {
     return sum;
 }
 
-/* Berkas save di SD tidak diubah saat dimuat. Isi yang sudah dicurangi ditulis ke berkas sementara dan jalur dialihkan ke
-   sana, jadi cheat hanya ada di memori game. Bila pemain menyimpan lewat menu game, isi memori (termasuk cheat) ikut
-   tertulis; bila tidak menyimpan, save di SD tetap seperti semula. */
-static void temp_name(const char *path, char *out, size_t cap) {
-    const char *slash = strrchr(path, '/');
-    const char *name = slash ? slash + 1 : path;
-    size_t dir = slash ? (size_t)(slash - path) : 0;
-    while (dir && path[dir - 1] == '/') dir--;
-    size_t parent = dir;                                  /* satu tingkat di atas folder save */
-    while (parent && path[parent - 1] != '/') parent--;
-    while (parent && path[parent - 1] == '/') parent--;
-    snprintf(out, cap, "%.*s/cheat_tmp/%s", (int)(parent ? parent : dir), path, name);
-}
-
-/* mengisi `out` dengan jalur berkas sementara bila save ini dicurangi; 0 = pakai berkas asli */
-int hle_cheat_path(const char *path_in, char *out, size_t cap) {
-    char path[1024];
-    snprintf(path, sizeof path, "%s", path_in);
+/* Berkas save di SD tidak diubah dan tidak ada berkas sementara. Isi yang sudah dicurangi dibuat di memori (hle_cheat_overlay),
+   lalu tiap pembacaan berkas itu oleh game ditimpa dengan isi tersebut (hle_cheat_patch), jadi cheat hanya ada di memori game.
+   Bila pemain menyimpan lewat menu game, isi memori (termasuk cheat) ikut tertulis; bila tidak menyimpan, save di SD tetap
+   seperti semula. */
+/* isi save yang sudah dicurangi (SAVE_SIZE byte, harus di-free) bila berkas ini save yang valid dan ada cheat save aktif; NULL = tidak ada */
+uint8_t *hle_cheat_overlay(const char *path) {
     const char *money_setting = getenv("SENRAN_CHEAT_MONEY");
     const char *mitama_setting = getenv("SENRAN_CHEAT_MITAMA");
     const char *skill_setting = getenv("SENRAN_CHEAT_MITAMASKILL");
     const int want_money = money_setting && *money_setting;
     const int want_mitama = mitama_setting && *mitama_setting == '1';
     const int want_skill = skill_setting && *skill_setting == '1';
-    const int key = save_key(path);
-    if ((!want_money && !want_mitama && !want_skill) || key < 0) return 0;
+    if ((!want_money && !want_mitama && !want_skill) || save_key(path) < 0) return NULL;
     struct stat st;
-    if (stat(path, &st) || st.st_size != SAVE_SIZE) return 0;
+    if (stat(path, &st) || st.st_size != SAVE_SIZE) return NULL;
     uint8_t *data = malloc(SAVE_SIZE);
-    if (!data) return 0;
+    if (!data) return NULL;
     FILE *f = fopen(path, "rb");
     const int loaded = f && fread(data, 1, SAVE_SIZE, f) == SAVE_SIZE;
     if (f) fclose(f);
@@ -105,31 +92,26 @@ int hle_cheat_path(const char *path_in, char *out, size_t cap) {
     if (!loaded || !data[0x10] || byte_sum(data) != get32(data + SAVE_SIZE - 4) || get32(data + money_at[0]) != get32(data + money_at[1])) {
         if (loaded && data[0x10]) fprintf(stderr, "[cheat] %s tidak dikenali, save tidak dicurangi\n", path);
         free(data);
-        return 0;
+        return NULL;
     }
     const uint32_t before = get32(data + money_at[0]);
     const uint32_t money = want_money ? (uint32_t)strtoul(money_setting, NULL, 10) : before;
     const unsigned mitama = want_mitama ? unlock_mitama(data) : 0;
     const unsigned skill = want_skill ? max_mitama_skill(data) : 0;
-    int ok = 0;
-    if (money != before || mitama || skill) {
-        for (int k = 0; k < 2; k++) put32(data + money_at[k], money);
-        put32(data + SAVE_SIZE - 4, byte_sum(data));
-        temp_name(path, out, cap);
-        char dir[1100]; snprintf(dir, sizeof dir, "%s", out);
-        *strrchr(dir, '/') = 0;
-        mkdir(dir, 0777);
-        FILE *t = fopen(out, "wb");
-        ok = t && fwrite(data, 1, SAVE_SIZE, t) == SAVE_SIZE;
-        if (t && fclose(t)) ok = 0;
-        if (ok) {
-            if (money != before) fprintf(stderr, "[cheat] zeni %u -> %u (hanya di memori) untuk %s\n", before, money, path);
-            if (mitama) fprintf(stderr, "[cheat] %u Mitama dibuka (hanya di memori) untuk %s\n", mitama, path);
-            if (skill) fprintf(stderr, "[cheat] skill %u Mitama dimaksimalkan (hanya di memori) untuk %s\n", skill, path);
-        } else fprintf(stderr, "[cheat] gagal membuat berkas sementara %s, cheat save tidak aktif\n", out);
-    }
-    free(data);
-    return ok;
+    if (money == before && !mitama && !skill) { free(data); return NULL; }
+    for (int k = 0; k < 2; k++) put32(data + money_at[k], money);
+    put32(data + SAVE_SIZE - 4, byte_sum(data));
+    if (money != before) fprintf(stderr, "[cheat] zeni %u -> %u (hanya di memori) untuk %s\n", before, money, path);
+    if (mitama) fprintf(stderr, "[cheat] %u Mitama dibuka (hanya di memori) untuk %s\n", mitama, path);
+    if (skill) fprintf(stderr, "[cheat] skill %u Mitama dimaksimalkan (hanya di memori) untuk %s\n", skill, path);
+    return data;
+}
+
+/* menimpa `n` byte hasil baca di `dst` (posisi berkas `off`) dengan isi yang sudah dicurangi */
+void hle_cheat_patch(const uint8_t *overlay, uint64_t off, uint8_t *dst, size_t n) {
+    if (!overlay || off >= SAVE_SIZE) return;
+    if (n > SAVE_SIZE - off) n = (size_t)(SAVE_SIZE - off);
+    memcpy(dst, overlay + off, n);
 }
 
 /* Cheat blacksmith: fungsi inventaris diberi kait di awal (armrecomp.py --hook). Jawabannya diubah hanya bila

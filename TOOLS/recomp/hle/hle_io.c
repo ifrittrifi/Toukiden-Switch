@@ -10,7 +10,8 @@
 #include <errno.h>
 #include <ctype.h>
 #include "guest_io.h"
-int hle_cheat_path(const char *path, char *out, size_t cap);   /* hle_cheat.c */
+uint8_t *hle_cheat_overlay(const char *path);   /* hle_cheat.c */
+void hle_cheat_patch(const uint8_t *overlay, uint64_t off, uint8_t *dst, size_t n);
 static int trace_io(void) { static int t = -1; if (__builtin_expect(t < 0, 0)) t = getenv("SENRAN_TRACE_IO") != NULL; return t; }   /* getenv sekali saja */
 
 void hle_map_path(const char *g, char *out, size_t cap) {
@@ -40,27 +41,33 @@ static uint32_t sce_errno(int e) { return 0x80010000u | (uint32_t)e; }
 
 #define MAX_FD 256
 static int fds[MAX_FD];
+static uint8_t *fd_overlay[MAX_FD];   /* isi save yang dicurangi (hanya di memori), NULL = berkas asli */
 void hlen_sceIoOpen(CPU *c) {      /* sceIoOpen(path, flags, mode) */
     char p[1024]; hle_map_path(GSTR(c->r[0]), p, sizeof p);
-    if ((c->r[1] & 3) == 1) hle_cheat_path(p, p, sizeof p);   /* hanya baca: save dialihkan ke salinan yang dicurangi */
+    uint8_t *ov = (c->r[1] & 3) == 1 ? hle_cheat_overlay(p) : NULL;   /* hanya baca: isi save dicurangi di memori */
     int fd = open(p, conv_flags(c->r[1]), 0666);
     if (trace_io()) fprintf(stderr, "[io] open %s -> %d\n", GSTR(c->r[0]), fd);
-    if (fd < 0) { int e = errno; fprintf(stderr, "[io] gagal open %s (errno %d)\n", GSTR(c->r[0]), e); c->r[0] = sce_errno(e); return; }
-    for (int i = 1; i < MAX_FD; i++) if (!fds[i]) { fds[i] = fd + 1; c->r[0] = 0x10000u + (uint32_t)i; return; }
-    close(fd); c->r[0] = sce_errno(EMFILE);
+    if (fd < 0) { int e = errno; free(ov); fprintf(stderr, "[io] gagal open %s (errno %d)\n", GSTR(c->r[0]), e); c->r[0] = sce_errno(e); return; }
+    for (int i = 1; i < MAX_FD; i++) if (!fds[i]) { fds[i] = fd + 1; fd_overlay[i] = ov; c->r[0] = 0x10000u + (uint32_t)i; return; }
+    close(fd); free(ov); c->r[0] = sce_errno(EMFILE);
 }
 static int hfd(uint32_t g) { uint32_t i = g - 0x10000u; return (i < MAX_FD && fds[i]) ? fds[i] - 1 : -1; }
 int hle_host_fd(uint32_t g) { return hfd(g); }
-void hlen_sceIoClose(CPU *c) { int fd = hfd(c->r[0]); if (fd < 0) { c->r[0] = sce_errno(EBADF); return; } close(fd); fds[c->r[0] - 0x10000u] = 0; c->r[0] = 0; }
+void hlen_sceIoClose(CPU *c) { int fd = hfd(c->r[0]); if (fd < 0) { c->r[0] = sce_errno(EBADF); return; } close(fd); free(fd_overlay[c->r[0] - 0x10000u]); fd_overlay[c->r[0] - 0x10000u] = NULL; fds[c->r[0] - 0x10000u] = 0; c->r[0] = 0; }
+static uint8_t *overlay_of(uint32_t g) { uint32_t i = g - 0x10000u; return i < MAX_FD ? fd_overlay[i] : NULL; }
 void hlen_sceIoRead(CPU *c) {      /* sceIoRead(fd, buf, size) */
-    int fd = hfd(c->r[0]); if (fd < 0) { c->r[0] = sce_errno(EBADF); return; }
-    ssize_t n = guest_read(fd, MEM + c->r[1], c->r[2], -1); c->r[0] = n < 0 ? sce_errno(errno) : (uint32_t)n;
+    const uint32_t g = c->r[0], buf = c->r[1];
+    int fd = hfd(g); if (fd < 0) { c->r[0] = sce_errno(EBADF); return; }
+    ssize_t n = guest_read(fd, MEM + buf, c->r[2], -1); c->r[0] = n < 0 ? sce_errno(errno) : (uint32_t)n;
+    if (n > 0 && overlay_of(g)) { off_t end = lseek(fd, 0, SEEK_CUR); if (end >= n) hle_cheat_patch(overlay_of(g), (uint64_t)(end - n), MEM + buf, (size_t)n); }
 }
 void hlen_sceIoPread(CPU *c) {     /* sceIoPread(fd, buf, size, SceOff offset) — offset 64-bit di stack [sp] (r3 dilewati, AAPCS) */
-    int fd = hfd(c->r[0]); if (fd < 0) { c->r[0] = sce_errno(EBADF); return; }
+    const uint32_t g = c->r[0], buf = c->r[1];
+    int fd = hfd(g); if (fd < 0) { c->r[0] = sce_errno(EBADF); return; }
     uint64_t off = (uint64_t)STACK_ARG(c, 0) | ((uint64_t)STACK_ARG(c, 1) << 32);
     if ((int64_t)off < 0) { c->r[0] = sce_errno(EINVAL); return; }
-    ssize_t n = guest_read(fd, MEM + c->r[1], c->r[2], (long long)off); c->r[0] = n < 0 ? sce_errno(errno) : (uint32_t)n;
+    ssize_t n = guest_read(fd, MEM + buf, c->r[2], (long long)off); c->r[0] = n < 0 ? sce_errno(errno) : (uint32_t)n;
+    if (n > 0 && overlay_of(g)) hle_cheat_patch(overlay_of(g), off, MEM + buf, (size_t)n);
 }
 void hlen_sceIoLseek(CPU *c) {     /* SceOff sceIoLseek(fd, SceOff off [r2:r3], whence [sp]) → r0:r1 */
     int fd = hfd(c->r[0]); if (fd < 0) { c->r[0] = sce_errno(EBADF); c->r[1] = 0xFFFFFFFFu; return; }
