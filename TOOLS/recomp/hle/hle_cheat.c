@@ -1,4 +1,4 @@
-/* hle_cheat.c — cheat unlimited_money, no_craft_material, dan unlock_all_equipment (config.ini, bawaan false).
+/* hle_cheat.c — cheat unlimited_money, unlock_all_mitama, no_craft_material, dan unlock_all_equipment (config.ini, bawaan false).
    Zeni ada di dua tempat dalam save Toukiden 2: ringkasan (0x6F) dan data pemain (0x41EEB), u32 little-endian,
    tidak sejajar. Empat byte terakhir berkas = jumlah semua byte sebelumnya. Nilai diisi setiap kali berkas save
    dibuka untuk dibaca, jadi zeni kembali ke nominal itu tiap save dimuat (bukan dikunci saat bermain). */
@@ -24,20 +24,48 @@ static int is_play_save(const char *path) {
     return !strcmp(tail, "user.bin") || !strcmp(tail, "btle.bin") || !strcmp(tail, "chkp.bin") || !strcmp(tail, "safe.bin");
 }
 
+/* unlock_all_mitama: 250 catatan Mitama @0x51A91, 49 byte per catatan, nomor = urutan tabel nama Mitama (70 =
+   Yoshitsune, dicocokkan dengan save). Hanya nomor 0-199 (nomor 209-226 kolaborasi/tambahan dibiarkan). Hanya
+   catatan yang masih kosong persis yang diisi, dengan isi yang sama seperti Mitama yang baru didapat di game. */
+#define MITAMA_AT 0x51A91u
+#define MITAMA_SIZE 49u
+#define MITAMA_COUNT 200u
+static const uint8_t mitama_empty[13] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0xFF };
+static const uint8_t mitama_new[13]   = { 1, 0, 0, 0, 0, 0, 0, 0, 0, 7, 0,    0xFF, 0xFF };
+
+static unsigned unlock_mitama(uint8_t *data) {
+    unsigned added = 0;
+    for (unsigned k = 0; k < MITAMA_COUNT; k++) {
+        uint8_t *record = data + MITAMA_AT + k * MITAMA_SIZE;
+        if (memcmp(record, mitama_empty, sizeof mitama_empty)) continue;
+        memcpy(record, mitama_new, sizeof mitama_new);
+        added++;
+    }
+    return added;
+}
+
 /* tulis di tempat (tanpa mengosongkan berkas dulu), jadi tulisan yang terputus tidak menghapus isi save */
 static int patch_file(const char *path, const uint8_t *data) {
     FILE *f = fopen(path, "r+b");
     if (!f) return 0;
-    const uint32_t at[3] = { money_at[0], money_at[1], SAVE_SIZE - 4 };
+    const uint32_t part[4][2] = { { money_at[0], 4 }, { money_at[1], 4 }, { MITAMA_AT, MITAMA_COUNT * MITAMA_SIZE }, { SAVE_SIZE - 4, 4 } };
     int ok = 1;
-    for (int k = 0; k < 3; k++) ok &= !fseek(f, (long)at[k], SEEK_SET) && fwrite(data + at[k], 1, 4, f) == 4;
+    for (int k = 0; k < 4; k++) ok &= !fseek(f, (long)part[k][0], SEEK_SET) && fwrite(data + part[k][0], 1, part[k][1], f) == part[k][1];
     return !fclose(f) && ok;
 }
 
+static uint32_t byte_sum(const uint8_t *data) {
+    uint32_t sum = 0;
+    for (uint32_t i = 0; i < SAVE_SIZE - 4; i++) sum += data[i];
+    return sum;
+}
+
 void hle_cheat_on_read(const char *path) {
-    const char *setting = getenv("SENRAN_CHEAT_MONEY");
-    if (!setting || !*setting || !is_play_save(path)) return;
-    const uint32_t money = (uint32_t)strtoul(setting, NULL, 10);
+    const char *money_setting = getenv("SENRAN_CHEAT_MONEY");
+    const char *mitama_setting = getenv("SENRAN_CHEAT_MITAMA");
+    const int want_money = money_setting && *money_setting;
+    const int want_mitama = mitama_setting && *mitama_setting == '1';
+    if ((!want_money && !want_mitama) || !is_play_save(path)) return;
     struct stat st;
     if (stat(path, &st) || st.st_size != SAVE_SIZE) return;
     uint8_t *data = malloc(SAVE_SIZE);
@@ -45,24 +73,21 @@ void hle_cheat_on_read(const char *path) {
     FILE *f = fopen(path, "rb");
     const int loaded = f && fread(data, 1, SAVE_SIZE, f) == SAVE_SIZE;
     if (f) fclose(f);
-    uint32_t sum = 0;
-    for (uint32_t i = 0; loaded && i < SAVE_SIZE - 4; i++) sum += data[i];
     /* hanya berkas utuh: slot terisi (nama di 0x10), checksum cocok, dan kedua salinan zeni sama */
-    if (!loaded || !data[0x10] || sum != get32(data + SAVE_SIZE - 4) || get32(data + money_at[0]) != get32(data + money_at[1])) {
-        if (loaded && data[0x10]) fprintf(stderr, "[cheat] %s tidak dikenali, zeni tidak diubah\n", path);
+    if (!loaded || !data[0x10] || byte_sum(data) != get32(data + SAVE_SIZE - 4) || get32(data + money_at[0]) != get32(data + money_at[1])) {
+        if (loaded && data[0x10]) fprintf(stderr, "[cheat] %s tidak dikenali, save tidak diubah\n", path);
         free(data);
         return;
     }
     const uint32_t before = get32(data + money_at[0]);
-    if (before != money) {
-        for (int k = 0; k < 2; k++) {
-            for (int i = 0; i < 4; i++) sum -= data[money_at[k] + i];
-            put32(data + money_at[k], money);
-            for (int i = 0; i < 4; i++) sum += data[money_at[k] + i];
-        }
-        put32(data + SAVE_SIZE - 4, sum);
-        const int ok = patch_file(path, data);
-        fprintf(stderr, "[cheat] zeni %u -> %u di %s%s\n", before, money, path, ok ? "" : " (GAGAL ditulis)");
+    const uint32_t money = want_money ? (uint32_t)strtoul(money_setting, NULL, 10) : before;
+    const unsigned mitama = want_mitama ? unlock_mitama(data) : 0;
+    if (money != before || mitama) {
+        for (int k = 0; k < 2; k++) put32(data + money_at[k], money);
+        put32(data + SAVE_SIZE - 4, byte_sum(data));
+        const char *result = patch_file(path, data) ? "" : " (GAGAL ditulis)";
+        if (money != before) fprintf(stderr, "[cheat] zeni %u -> %u di %s%s\n", before, money, path, result);
+        if (mitama) fprintf(stderr, "[cheat] %u Mitama dibuka di %s%s\n", mitama, path, result);
     }
     free(data);
 }
