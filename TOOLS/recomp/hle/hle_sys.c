@@ -22,6 +22,8 @@ void hlen_sceSysmoduleIsLoaded(CPU *c) { uint32_t id = c->r[0]; c->r[0] = 0x805A
 /* ctrl */
 void hle_scan_poll(uint32_t buttons);   /* hle_scan.c */
 void hle_dump_poll(uint32_t buttons);   /* hle_dump.c */
+void hle_focus_tick(void);   /* hle_focus.c */
+static int hle_focus_enabled(void) { static int on = -1; if (on < 0) on = getenv("SENRAN_FOCUS_MULT") || getenv("SENRAN_FOCUS_RATE"); return on; }
 static int hle_dump_enabled(void) { static int on = -1; if (on < 0) on = getenv("SENRAN_CHEATDUMP") != NULL; return on; }
 static int hle_scan_enabled(void) { static int on = -1; if (on < 0) on = getenv("SENRAN_MEMSCAN") != NULL; return on; }
 static uint32_t ctrl_mode;
@@ -36,6 +38,7 @@ void hlen_sceCtrlReadBufferPositive(CPU *c) {   /* (port, SceCtrlData*, count) â
 #endif
     if (hle_scan_enabled()) hle_scan_poll(hle_input_state.buttons);
     if (hle_dump_enabled()) hle_dump_poll(hle_input_state.buttons);
+    if (hle_focus_enabled()) hle_focus_tick();
     struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
     uint64_t us = (uint64_t)ts.tv_sec * 1000000u + ts.tv_nsec / 1000;
     for (int i = 0; i < n; i++) {
