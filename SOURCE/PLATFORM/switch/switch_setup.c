@@ -112,7 +112,7 @@ static void write_config(void) {
     fprintf(f, "max_mitama_skill=%s\n", max_mitama_skill ? "true" : "false");
     fprintf(f, "# gauge Focus: false = mati, atau angka pengali regen bawaan (mis. 3 = tiga kali lebih cepat, minimal 1.1)\n");
     if (focus_mult > 1.0) fprintf(f, "focus_regen_multiplier=%g\n", focus_mult); else fprintf(f, "focus_regen_multiplier=false\n");
-    fprintf(f, "# false = mati, atau angka Focus (skala 0 sampai 1000) yang diisi tiap detik selama Focus tidak sedang terpakai, tanpa jeda regen (mis. 300)\n");
+    fprintf(f, "# false = mati, atau angka Focus (skala 0 sampai 1000) yang diisi tiap detik, juga saat Focus sedang terpakai, tanpa jeda regen (mis. 300)\n");
     if (focus_rate > 0.0) fprintf(f, "focus_regen_per_second=%g\n", focus_rate); else fprintf(f, "focus_regen_per_second=false\n");
     fprintf(f, "# true = alat pencari nilai memori (diagnostik): tekan L3 + minus sebelum dan sesudah memakai sesuatu, hasil ada di debug.log\n");
     fprintf(f, "memory_scan=%s\n", memory_scan ? "true" : "false");

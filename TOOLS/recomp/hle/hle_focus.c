@@ -2,7 +2,7 @@
    Hasil riset dump memori [T temuan, D belum diuji tulis]: objek kelas vtable 0x818D2774 (satu instance), Focus sekarang
    = float di +0x11C (skala 0..1000), maks di +0x118 dan +0x120 (1000).                                             [D]
    Tiap panggilan tick: bila Focus turun (dipakai), tidak diubah; bila naik (regen bawaan) ditambah (pengali-1) * kenaikan;
-   bila tidak turun dan belum penuh, ditambah rate * detik (menghapus jeda regen). Nilai dibatasi ke [0, maks].
+   bila belum penuh, ditambah rate * detik, juga saat Focus sedang terpakai. Nilai dibatasi ke [0, maks].
    Objek dicari lewat vtable di heap, dicek ulang kalau vtable atau nilainya tidak masuk akal.
    config.ini: focus_regen_multiplier (false|angka>1), focus_regen_per_second (false|angka, skala 0..1000). */
 #include "recomp_funcs.h"
@@ -58,7 +58,7 @@ void hle_focus_tick(void) {
     if (have_prev && dt > 0.0f) {
         float add = 0.0f;
         if (cur > prev) add = (f_mult > 1.0f ? (f_mult - 1.0f) * (cur - prev) : 0.0f);
-        if (cur >= prev && cur < max && f_rate > 0.0f) add += f_rate * dt;
+        if (cur < max && f_rate > 0.0f) add += f_rate * dt;   /* tetap berlaku walau Focus sedang terpakai */
         if (add > 0.0f) { cur += add; if (cur > max) cur = max; stf(obj + OFS_CUR, cur); }
     }
     prev = cur; have_prev = 1;
