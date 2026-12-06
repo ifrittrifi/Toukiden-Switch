@@ -78,9 +78,9 @@ void hle_focus_tick(void) {
             add = learned * (f_mult > 1.0f ? f_mult : 1.0f) * dt;   /* focus_regen_no_delay: tidak sedang terpakai -> langsung terisi sebesar regen bawaan (x pengali bila ada) */
         if (cur < max && f_rate > 0.0f) add += f_rate * dt;   /* tetap berlaku walau Focus sedang terpakai */
         float read = cur;
-        /* bukti uji: catat tiap perubahan nilai Focus (turun = dipakai, naik = regen) beserta waktunya; paling sering tiap 100 ms, maks 300 baris */
+        /* bukti uji: catat tiap perubahan nilai Focus (turun = dipakai, naik = regen) beserta waktunya; paling sering tiap 100 ms, maks 1000 baris */
         int sign = read > prev + 0.01f ? 1 : read < prev - 0.01f ? -1 : 0;
-        if (nlog < 300 && sign && (sign != last_sign || us - log_us >= 100000u)) {
+        if (nlog < 1000 && sign && (sign != last_sign || us - log_us >= 100000u)) {
             nlog++; log_us = us; last_sign = sign;
             fprintf(stderr, "[focus] t=%llu ms Focus %g -> %g (%s %g, dt=%.0f ms) tambah-cheat=%g\n", (unsigned long long)(us / 1000), prev, read,
                     read > prev ? "naik" : "turun", read - prev, dt * 1000.0f, add);
