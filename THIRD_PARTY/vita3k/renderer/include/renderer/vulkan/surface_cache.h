@@ -180,6 +180,13 @@ private:
 
     // only have 20 color surfaces and 20 depth surfaces allocated at most at a given time
     static constexpr uint32_t max_surfaces_allowed = 20;
+#ifdef SENRAN_PORT
+    // Toukiden 2 merender tekstur wajah kecil sekali saja lalu memakainya terus. Dengan batas 20 surface itu bisa
+    // terbuang dan terbaca dari memori game yang kosong (mulut hitam). Gambar hanya dibuat saat slot dipakai.
+    static constexpr uint32_t max_color_surfaces_allowed = 64;
+#else
+    static constexpr uint32_t max_color_surfaces_allowed = max_surfaces_allowed;
+#endif
 
     std::map<Address, ColorSurfaceCacheInfo *> color_address_lookup;
 
