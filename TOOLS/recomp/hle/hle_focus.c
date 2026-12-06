@@ -21,17 +21,22 @@ static float f_mult = -1.0f, f_rate = -1.0f;
 static uint32_t obj;
 static float prev; static int have_prev;
 static uint64_t last_us, next_scan_us;
-static int logged, nlog; static uint64_t log_us;
+static uint64_t bad_us; static int logged, nlog; static uint64_t log_us;
 
 static float ldf(uint32_t a) { uint32_t w = LD32(a); float f; memcpy(&f, &w, 4); return f; }
 static void stf(uint32_t a, float f) { uint32_t w; memcpy(&w, &f, 4); ST32(a, w); }
 
+typedef struct { uint32_t addr[16]; int n; } Found;
 static void scan_cb(uint32_t user, uint32_t size, void *arg) {
-    uint32_t *found = arg;
-    if (*found || size < 0x200 || size > (200u << 20)) return;
+    Found *f = arg;
+    if (size < 0x200 || size > (200u << 20)) return;
     const uint32_t *w = (const uint32_t *)(MEM + user);
-    for (uint32_t i = 0; i < size / 4; i++)
-        if (w[i] == VTABLE) { *found = user + i * 4; return; }
+    for (uint32_t i = 0; i < size / 4 && f->n < 16; i++)
+        if (w[i] == VTABLE) f->addr[f->n++] = user + i * 4;
+}
+static int valid(uint32_t o, float *cur, float *max) {
+    *cur = ldf(o + OFS_CUR); *max = ldf(o + OFS_MAX);
+    return LD32(o) == VTABLE && *max > 1.0f && *max < 100000.0f && *cur >= 0.0f && *cur <= *max * 1.001f;
 }
 
 void hle_focus_tick(void) {
@@ -41,18 +46,23 @@ void hle_focus_tick(void) {
     }
     struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
     uint64_t us = (uint64_t)ts.tv_sec * 1000000u + ts.tv_nsec / 1000;
-    if (obj && LD32(obj) != VTABLE) { obj = 0; have_prev = 0; }
+    float cur = 0, max = 0;
+    if (obj && !valid(obj, &cur, &max)) {   /* dilepas/belum terisi: setelah 1 detik cari instance lain */
+        if (!bad_us) bad_us = us;
+        if (us - bad_us < 1000000u) { last_us = us; return; }
+        obj = 0; have_prev = 0; bad_us = 0;
+    } else bad_us = 0;
     if (!obj) {
         if (us < next_scan_us) return;
-        next_scan_us = us + 3000000u;   /* belum ada objek (mis. di menu): coba lagi tiap 3 detik */
-        uint32_t found = 0;
-        gheap_each_used(&g_heap, scan_cb, &found);
-        if (!found) return;
-        obj = found; have_prev = 0;
-        if (logged < 8) { logged++; fprintf(stderr, "[focus] objek di 0x%08X sekarang=%g maks=%g\n", obj, ldf(obj + OFS_CUR), ldf(obj + OFS_MAX)); }
+        next_scan_us = us + 4000000u;   /* belum ada objek yang terisi (mis. di menu): coba lagi tiap 4 detik */
+        Found f; f.n = 0;
+        gheap_each_used(&g_heap, scan_cb, &f);
+        for (int i = 0; i < f.n; i++)
+            if (valid(f.addr[i], &cur, &max)) { obj = f.addr[i]; break; }
+        if ((obj && logged < 8) || (!obj && logged < 3)) { logged++; fprintf(stderr, "[focus] cari: %d instance, terpilih 0x%08X sekarang=%g maks=%g\n", f.n, obj, cur, max); }
+        if (!obj) return;
+        have_prev = 0; last_us = us;
     }
-    float cur = ldf(obj + OFS_CUR), max = ldf(obj + OFS_MAX);
-    if (!(max > 1.0f && max < 100000.0f) || !(cur >= 0.0f && cur <= max * 1.001f)) { have_prev = 0; last_us = us; return; }
     float dt = last_us ? (float)(us - last_us) / 1e6f : 0.0f; last_us = us;
     if (dt > 0.25f) dt = 0.25f;   /* setelah tersendat jangan melonjak */
     if (have_prev && dt > 0.0f) {
