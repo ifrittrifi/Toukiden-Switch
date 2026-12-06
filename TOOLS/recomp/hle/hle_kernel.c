@@ -492,6 +492,31 @@ void hlen_sceKernelGetThreadId(CPU *c) { c->r[0] = uid_of(tls_tid ? tls_tid : ma
 #define DELAY_MIN_US 100u
 /* pengukuran (senran_perf.h): total waktu dan jumlah jeda DelayThread semua thread game */
 uint64_t hle_delay_ns, hle_delay_calls;
+/* per pemanggil (thread + alamat kembali): siapa yang paling banyak menunggu lewat DelayThread */
+#define DELAY_TAB 48
+static struct { int tid; uint32_t lr; uint64_t ns, n; } delay_tab[DELAY_TAB];
+static pthread_mutex_t delay_mtx = PTHREAD_MUTEX_INITIALIZER;
+static void delay_note(int tid, uint32_t lr, uint64_t ns) {
+    pthread_mutex_lock(&delay_mtx);
+    int i = 0;
+    while (i < DELAY_TAB && delay_tab[i].n && !(delay_tab[i].tid == tid && delay_tab[i].lr == lr)) i++;
+    if (i < DELAY_TAB) { delay_tab[i].tid = tid; delay_tab[i].lr = lr; delay_tab[i].ns += ns; delay_tab[i].n++; }
+    pthread_mutex_unlock(&delay_mtx);
+}
+/* tulis lima pemanggil terbesar ke stderr lalu kosongkan; frames = jumlah frame pada jendela */
+void hle_delay_report(double frames) {
+    pthread_mutex_lock(&delay_mtx);
+    for (int k = 0; k < 6; k++) {
+        int b = -1;
+        for (int i = 0; i < DELAY_TAB; i++) if (delay_tab[i].n && (b < 0 || delay_tab[i].ns > delay_tab[b].ns)) b = i;
+        if (b < 0) break;
+        fprintf(stderr, "[game]   thread '%s' dari 0x%08X: %.1f ms/frame (%.1f kali/frame)\n", kobj[delay_tab[b].tid].name, delay_tab[b].lr,
+                delay_tab[b].ns / 1e6 / frames, delay_tab[b].n / frames);
+        delay_tab[b].n = 0; delay_tab[b].ns = 0;
+    }
+    memset(delay_tab, 0, sizeof delay_tab);
+    pthread_mutex_unlock(&delay_mtx);
+}
 static void delay_thread(CPU *c) {
     struct timespec t0, t1;
     clock_gettime(CLOCK_MONOTONIC, &t0);
@@ -499,6 +524,7 @@ static void delay_thread(CPU *c) {
     clock_gettime(CLOCK_MONOTONIC, &t1);
     __atomic_fetch_add(&hle_delay_ns, (uint64_t)((t1.tv_sec - t0.tv_sec) * 1000000000LL + (t1.tv_nsec - t0.tv_nsec)), __ATOMIC_RELAXED);
     __atomic_fetch_add(&hle_delay_calls, 1, __ATOMIC_RELAXED);
+    delay_note(tls_tid, c->r[14], (uint64_t)((t1.tv_sec - t0.tv_sec) * 1000000000LL + (t1.tv_nsec - t0.tv_nsec)));
     c->r[0] = 0;
 }
 void hlen_sceKernelDelayThread(CPU *c) { delay_thread(c); }      /* sceKernelDelayThread(us) */
