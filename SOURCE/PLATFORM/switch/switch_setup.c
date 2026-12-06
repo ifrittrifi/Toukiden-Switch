@@ -110,7 +110,7 @@ static void write_config(void) {
     fprintf(f, "unlock_all_mitama=%s\n", unlock_all_mitama ? "true" : "false");
     fprintf(f, "# true = semua skill dan tingkat Mitama yang dimiliki dinaikkan ke 3 saat save dimuat (baru tersimpan kalau kamu menyimpan game)\n");
     fprintf(f, "max_mitama_skill=%s\n", max_mitama_skill ? "true" : "false");
-    fprintf(f, "# gauge Focus: false = mati, atau angka pengali regen bawaan (mis. 3 = tiga kali lebih cepat, minimal 1.1)\n");
+    fprintf(f, "# gauge Focus: false = mati, atau angka pengali regen bawaan (mis. 3 = tiga kali lebih cepat, minimal 1.1); jeda regen ikut dihapus bila focus_regen_per_second=false\n");
     if (focus_mult > 1.0) fprintf(f, "focus_regen_multiplier=%g\n", focus_mult); else fprintf(f, "focus_regen_multiplier=false\n");
     fprintf(f, "# false = mati, atau angka Focus (skala 0 sampai 1000) yang diisi tiap detik, juga saat Focus sedang terpakai, tanpa jeda regen (mis. 300)\n");
     if (focus_rate > 0.0) fprintf(f, "focus_regen_per_second=%g\n", focus_rate); else fprintf(f, "focus_regen_per_second=false\n");

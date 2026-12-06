@@ -21,6 +21,7 @@ static float f_mult = -1.0f, f_rate = -1.0f;
 static uint32_t obj;
 static float prev; static int have_prev;
 static uint64_t last_us, next_scan_us;
+static float learned;   /* kecepatan regen bawaan (Focus/detik) yang diamati */
 static uint64_t bad_us; static int logged, nlog; static uint64_t log_us;
 
 static float ldf(uint32_t a) { uint32_t w = LD32(a); float f; memcpy(&f, &w, 4); return f; }
@@ -67,7 +68,12 @@ void hle_focus_tick(void) {
     if (dt > 0.25f) dt = 0.25f;   /* setelah tersendat jangan melonjak */
     if (have_prev && dt > 0.0f) {
         float add = 0.0f;
-        if (cur > prev) add = (f_mult > 1.0f ? (f_mult - 1.0f) * (cur - prev) : 0.0f);
+        if (cur > prev) {
+            float obs = (cur - prev) / dt;   /* regen bawaan: belajar kecepatannya (lonjakan besar seperti item diabaikan) */
+            if (obs < max * 0.5f) learned = learned > 0.0f ? 0.9f * learned + 0.1f * obs : obs;
+            if (f_mult > 1.0f) add = (f_mult - 1.0f) * (cur - prev);
+        } else if (cur == prev && cur < max && f_mult > 1.0f && f_rate <= 0.0f && learned > 0.0f)
+            add = learned * f_mult * dt;   /* pengali tanpa rate: jeda regen dihapus, tidak sedang terpakai -> terisi sebesar regen bawaan x pengali */
         if (cur < max && f_rate > 0.0f) add += f_rate * dt;   /* tetap berlaku walau Focus sedang terpakai */
         float read = cur;
         if (add > 0.0f) { cur += add; if (cur > max) cur = max; stf(obj + OFS_CUR, cur); }
