@@ -631,6 +631,12 @@ u32 __nx_applet_type = AppletType_Application;   /* NVK memerlukan jenis aplikas
 void switch_setup(void) {
     mkdir("sdmc:/switch", 0777); mkdir(BASE, 0777); mkdir(BASE "/cache", 0777); mkdir(BASE "/cache/data", 0777);
     mkdir(BASE "/savedata", 0777); mkdir(BASE "/addcont", 0777);
+    /* shader dipindah dari cache/shaders ke shaders/ (sekali; isi lama dipakai lagi, tidak dikompilasi ulang) */
+    {
+        struct stat st;
+        if (stat(BASE "/shaders", &st) != 0 && stat(BASE "/cache/shaders", &st) == 0) rename(BASE "/cache/shaders", BASE "/shaders");
+        mkdir(BASE "/shaders", 0777);
+    }
     if (!freopen(BASE "/debug.log", "w", stderr)) return;
     setvbuf(stderr, NULL, _IONBF, 0);
     dup2(fileno(stderr), fileno(stdout)); setvbuf(stdout, NULL, _IONBF, 0);
@@ -638,6 +644,7 @@ void switch_setup(void) {
     atexit(close_all);
     setenv("SENRAN_GAME_ROOT", BASE "/PCSE00940", 1);   /* app0: — aset game + modul .elf */
     setenv("SENRAN_CACHE", BASE "/cache", 1);
+    setenv("SENRAN_SHADERS", BASE "/shaders", 1);   /* shader + pipeline cache */
     setenv("SENRAN_DATA_ROOT", BASE "/cache/data", 1);   /* device lain (ux0: dst.) */
     setenv("SENRAN_SAVEDATA", BASE "/savedata", 1);
     {   /* terima juga salinan utuh addcont/PCSE00940/<ID>/ */

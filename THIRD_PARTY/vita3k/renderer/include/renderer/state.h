@@ -16,6 +16,7 @@
 // 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
 #pragma once
+#include <cstdlib>
 
 #include <features/state.h>
 #include <renderer/commands.h>
@@ -248,6 +249,12 @@ struct State {
     }
 
     void set_app(const char *title_id, const char *self_name) {
+#ifdef SENRAN_PORT
+        // port Switch: shader dan pipeline cache disimpan di folder port (SENRAN_SHADERS), bukan di cache/
+        if (const char *shaders_root = std::getenv("SENRAN_SHADERS"))
+            shaders_path = fs::path(shaders_root) / title_id / self_name;
+        else
+#endif
         shaders_path = cache_path / "shaders" / title_id / self_name;
         shaders_log_path = log_path / "shaderlog" / title_id / self_name;
     }
