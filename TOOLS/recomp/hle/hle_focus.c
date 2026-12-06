@@ -21,7 +21,7 @@ static float f_mult = -1.0f, f_rate = -1.0f;
 static uint32_t obj;
 static float prev; static int have_prev;
 static uint64_t last_us, next_scan_us;
-static int logged;
+static int logged, nlog; static uint64_t log_us;
 
 static float ldf(uint32_t a) { uint32_t w = LD32(a); float f; memcpy(&f, &w, 4); return f; }
 static void stf(uint32_t a, float f) { uint32_t w; memcpy(&w, &f, 4); ST32(a, w); }
@@ -59,7 +59,12 @@ void hle_focus_tick(void) {
         float add = 0.0f;
         if (cur > prev) add = (f_mult > 1.0f ? (f_mult - 1.0f) * (cur - prev) : 0.0f);
         if (cur < max && f_rate > 0.0f) add += f_rate * dt;   /* tetap berlaku walau Focus sedang terpakai */
+        float read = cur;
         if (add > 0.0f) { cur += add; if (cur > max) cur = max; stf(obj + OFS_CUR, cur); }
+        if (nlog < 60 && us - log_us > 500000u) {   /* bukti uji: nilai dibaca game, ditambah, ditulis; baris berikutnya menunjukkan apakah ditimpa */
+            nlog++; log_us = us;
+            fprintf(stderr, "[focus] baca=%g sebelumnya(ditulis)=%g tambah=%g tulis=%g maks=%g\n", read, prev, add, cur, max);
+        }
     }
     prev = cur; have_prev = 1;
 }
