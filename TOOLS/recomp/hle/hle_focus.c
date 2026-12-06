@@ -25,6 +25,7 @@ static uint64_t last_us, next_scan_us;
 static float learned;   /* kecepatan regen bawaan (Focus/detik) yang diamati */
 static uint64_t bad_us; static int logged, nlog; static uint64_t log_us;
 
+static int hle_focus_trace_on(void) { static int on = -1; if (on < 0) on = getenv("SENRAN_FOCUS_MULT") || getenv("SENRAN_FOCUS_RATE") || getenv("SENRAN_FOCUS_NODELAY"); return on; }
 static float ldf(uint32_t a) { uint32_t w = LD32(a); float f; memcpy(&f, &w, 4); return f; }
 static void stf(uint32_t a, float f) { uint32_t w; memcpy(&w, &f, 4); ST32(a, w); }
 
@@ -84,4 +85,25 @@ void hle_focus_tick(void) {
         }
     }
     prev = cur; have_prev = 1;
+}
+
+/* Diagnostik: kait di awal fungsi 0x811B0B10 (tambah nilai ke gauge dengan batas [0, maks], r0 = objek, s0 = jumlah).
+   Mencatat siapa yang menambah Focus dan seberapa sering, untuk menemukan kode regen dan penghitung jedanya (maks 6 baris per pemanggil). */
+typedef struct { uint32_t lr; int n; uint64_t last_us; } Caller;
+static Caller callers[16]; static int ncallers;
+void hle_focus_trace(CPU *c) {
+    if (!obj || c->r[0] != obj || !hle_focus_trace_on()) return;
+    struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
+    uint64_t us = (uint64_t)ts.tv_sec * 1000000u + ts.tv_nsec / 1000;
+    const uint32_t lr = c->r[14] & ~1u;
+    Caller *k = NULL;
+    for (int i = 0; i < ncallers; i++) if (callers[i].lr == lr) k = &callers[i];
+    if (!k && ncallers < 16) { k = &callers[ncallers++]; k->lr = lr; }
+    if (!k) return;
+    float d; memcpy(&d, &c->s[0], 4);
+    if (k->n < 6) {
+        fprintf(stderr, "[focus] tambah dari 0x%08X: delta=%g Focus=%g selang=%lld ms (panggilan ke-%d)\n", lr, d, ldf(obj + OFS_CUR),
+                k->last_us ? (long long)((us - k->last_us) / 1000) : -1LL, k->n + 1);
+    }
+    k->n++; k->last_us = us;
 }

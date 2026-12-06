@@ -26,7 +26,7 @@ for m in libc libfiber libult libsystemgesture eboot; do
         python3 "$R/TOOLS/recomp/armrecomp.py" "$W/w_$m" "$W/o_$m" --override 80508000,80508064,80508098,805080B0,805080E4 --setjmp 80508098
     elif [ "$m" = eboot ]; then
         # cheat blacksmith (hle_cheat.c): punya bahan, kekurangan bahan, buang bahan, pernah dapat bahan (PCSE00940)
-        python3 "$R/TOOLS/recomp/armrecomp.py" "$W/w_$m" "$W/o_$m" --hook 811526F6,81152786,811522BE,811529EE
+        python3 "$R/TOOLS/recomp/armrecomp.py" "$W/w_$m" "$W/o_$m" --hook 811526F6,81152786,811522BE,811529EE,811B0B10
     else
         python3 "$R/TOOLS/recomp/armrecomp.py" "$W/w_$m" "$W/o_$m"
     fi
