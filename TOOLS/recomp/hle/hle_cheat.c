@@ -143,9 +143,7 @@ static int enabled(const char *name, const char *label) {
     return 1;
 }
 
-void hle_focus_trace(CPU *c);   /* hle_focus.c */
 int hle_cheat_hook(CPU *c, uint32_t fn) {
-    if (fn == 0x811B0B10) { hle_focus_trace(c); return 0; }   /* diagnostik Focus, tidak mengubah apa pun */
     static int no_material = -1, unlock_all = -1;
     if (no_material < 0) {
         unlock_all = enabled("SENRAN_CHEAT_UNLOCK", "unlock_all_equipment");

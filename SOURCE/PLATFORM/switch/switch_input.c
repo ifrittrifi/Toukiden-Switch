@@ -61,12 +61,7 @@ void switch_input_poll(void) {
     hle_input_state.rx = axis(r.x); hle_input_state.ry = axis(-r.y);
     uint8_t touch = ((zl | zr) & TRIGGER_RUN) ? 1 : 0;
     if ((zl | zr) & TRIGGER_DEMON) touch |= 2;
-    if ((held & HidNpadButton_StickR) && !(held & HidNpadButton_StickL) && switch_config_r3_run()) touch |= 1;   /* L3+R3 = rekaman diagnostik */
+    if ((held & HidNpadButton_StickR) && !(held & HidNpadButton_StickL) && switch_config_r3_run()) touch |= 1;
     hle_input_state.touch = touch;
     pthread_mutex_unlock(&lock);
 }
-
-/* kedua stik analog ditekan (L3 + R3) = minta rekaman grafis */
-int switch_capture_combo(void) { return (hle_input_state.buttons & 0x0006) == 0x0006; }
-/* R3 + tombol minus = ganti mode uji grafis */
-int switch_mode_combo(void) { return (hle_input_state.buttons & 0x0007) == 0x0005; }

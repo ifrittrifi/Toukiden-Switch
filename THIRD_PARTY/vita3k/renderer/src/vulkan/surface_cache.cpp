@@ -393,18 +393,6 @@ vk::ImageView VKSurfaceCache::retrieve_alternate_view(ColorSurfaceCacheInfo &inf
     return view;
 }
 
-#ifdef SENRAN_PORT
-// Diagnostik sementara mulut hitam: catat surface warna kecil yang dibuang dari cache (paling banyak 100 baris).
-static void toukiden_log_lost_surface(const char *why, const ColorSurfaceCacheInfo &info) {
-    static unsigned lines;
-    if (info.original_width <= 256 && info.original_height <= 256 && lines < 100) {
-        lines++;
-        std::fprintf(stderr, "[surface] dibuang (%s) addr=%08x %ux%u\n", why, info.data.address(),
-            static_cast<unsigned>(info.original_width), static_cast<unsigned>(info.original_height));
-    }
-}
-#endif
-
 SurfaceRetrieveResult VKSurfaceCache::retrieve_color_surface_for_framebuffer(MemState &mem, SceGxmColorSurface *color) {
     // Create the key to access the cache struct
     const uint32_t address = color->data.address();
@@ -474,9 +462,6 @@ SurfaceRetrieveResult VKSurfaceCache::retrieve_color_surface_for_framebuffer(Mem
 
         const bool invalidated = cache_probably_freed || surface_stat_changed || !addr_in_range_of_cache;
         if (invalidated) {
-#ifdef SENRAN_PORT
-            toukiden_log_lost_surface("ditimpa", info);
-#endif
             destroy_surface(info);
             color_address_lookup.erase(ite);
             color_surface_queue.set_as_lru(&info);
@@ -508,10 +493,6 @@ SurfaceRetrieveResult VKSurfaceCache::retrieve_color_surface_for_framebuffer(Mem
 
     // get the least recently used (probably unused) color surface
     ColorSurfaceCacheInfo &info_added = *color_surface_queue.get_lru();
-#ifdef SENRAN_PORT
-    if (info_added.texture.image)
-        toukiden_log_lost_surface("penuh", info_added);
-#endif
     if (info_added.texture.image)
         // deferred destruction of the existing surface
         destroy_surface(info_added);

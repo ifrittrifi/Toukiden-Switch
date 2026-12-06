@@ -33,7 +33,6 @@
 
 #include <cmath>
 #ifdef SENRAN_PORT
-#include "toukiden_drawdump.inc"
 extern "C" int switch_config(const char *key);   // switch_setup.c
 #endif
 
@@ -564,13 +563,6 @@ void draw(VKContext &context, SceGxmPrimitiveType type, SceGxmIndexFormat format
                 context.render_cmd.bindPipeline(vk::PipelineBindPoint::eGraphics, context.current_pipeline);
         }
     }
-
-#ifdef SENRAN_PORT
-    toukiden_draw_dump(context, type, format, indices.address(), count, mem);
-    toukiden_face_probe(context, mem);
-    if (toukiden_hide_test(context, mem))
-        return;
-#endif
 
     // can happen with asynchronous pipeline compilation
     if (context.current_pipeline == nullptr) {

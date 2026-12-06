@@ -88,12 +88,6 @@ void VKTextureCache::cleanup() {
     is_texture_transfer_ready = false;
 }
 
-#ifdef SENRAN_PORT
-// Diagnostik sementara mulut hitam: tekstur fragment yang terakhir dipasang (dibaca toukiden_drawdump.inc).
-SceGxmTexture toukiden_frag_tex[SCE_GXM_MAX_TEXTURE_UNITS];
-bool toukiden_frag_surface[SCE_GXM_MAX_TEXTURE_UNITS];
-#endif
-
 void sync_texture(VKContext &context, MemState &mem, std::size_t index, SceGxmTexture texture, const Config &config) {
     // why are we doing this here?
     // well textures are synced right before the draw
@@ -146,13 +140,6 @@ void sync_texture(VKContext &context, MemState &mem, std::size_t index, SceGxmTe
         else
             context.curr_frag_ublock.base_block.surface_mask &= ~bit;
     }
-
-#ifdef SENRAN_PORT
-    if (!is_vertex) {
-        toukiden_frag_tex[index] = texture;
-        toukiden_frag_surface[index] = lookup_result.has_value();
-    }
-#endif
 
     if (lookup_result.has_value()) {
         // get the sampler now
