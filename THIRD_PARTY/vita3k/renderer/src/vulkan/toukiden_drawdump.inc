@@ -46,7 +46,7 @@ static void toukiden_draw_dump(VKContext &context, int type, int format, uint32_
     std::fprintf(stderr,
         "[draw] %u.%u rt=%ux%u col=%x/%x ds=%x load=%d store=%d bg=%.3f prim=%x if=%x n=%zu idx=%x vs=%s fs=%s pipa=%d "
         "z=%x/%x bias=%d,%d fp=%x stc=%x cull=%x poly=%x blend=%d mask=%x rgb=%d,%d discard=%d depthrep=%d "
-        "vp=%d zo=%.4f zs=%.4f tex=%u/%u\n",
+        "vp=%d zo=%.4f zs=%.4f tex=%u/%u clip=%x %d,%d-%d,%d\n",
         dumps, n++, context.render_target->width, context.render_target->height, r.color_surface.data.address(),
         (unsigned)r.color_surface.colorFormat, ds.depth_data.address(), (int)ds.force_load, (int)ds.force_store, ds.background_depth,
         type, format, count, indices, vs.c_str(), fs.c_str(), context.current_pipeline != nullptr,
@@ -56,7 +56,8 @@ static void toukiden_draw_dump(VKContext &context, int type, int format, uint32_
         (unsigned)static_cast<VkColorComponentFlags>(fdata->blending.colorWriteMask),
         (int)fdata->blending.srcColorBlendFactor, (int)fdata->blending.dstColorBlendFactor,
         gxp.is_discard_used(), gxp.is_depth_replace_used(), (int)r.viewport_flat, r.z_offset, r.z_scale,
-        (unsigned)vdata.texture_count, (unsigned)fdata->texture_count);
+        (unsigned)vdata.texture_count, (unsigned)fdata->texture_count, (unsigned)r.region_clip_mode,
+        (int)r.region_clip_min.x, (int)r.region_clip_min.y, (int)r.region_clip_max.x, (int)r.region_clip_max.y);
 }
 
 extern SceGxmTexture toukiden_frag_tex[SCE_GXM_MAX_TEXTURE_UNITS];   // texture.cpp

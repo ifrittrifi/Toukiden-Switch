@@ -34,6 +34,7 @@
 #include <cmath>
 #ifdef SENRAN_PORT
 #include "toukiden_drawdump.inc"
+extern "C" int switch_config(const char *key);   // switch_setup.c
 #endif
 
 namespace renderer::vulkan {
@@ -753,6 +754,24 @@ void draw(VKContext &context, SceGxmPrimitiveType type, SceGxmIndexFormat format
         return;
     }
 
+#ifdef SENRAN_PORT
+    // Bayangan memanjang (config.ini shadow_edge_fix): peta bayangan dibaca dengan clamp, jadi piksel pemain/musuh yang
+    // menyentuh tepinya tertarik menjadi garis panjang. Caster bayangan (target persegi, depth saja, pakai depth bias)
+    // tidak digambar pada 2 piksel terluar, sehingga tepinya tetap bernilai clear. Ukuran peta tidak berubah.
+    static const bool shadow_edge_fix = switch_config("shadow_edge_fix") != 0;
+    constexpr int shadow_edge = 2;
+    const int rt_width = context.render_target->width, rt_height = context.render_target->height;
+    const bool shadow_caster = shadow_edge_fix && !context.record.color_surface.data.address() && rt_width == rt_height
+        && context.record.depth_bias_unit != 0;
+    if (shadow_caster) {
+        const vk::Rect2D &s = context.scissor;
+        const int x0 = std::max(s.offset.x, shadow_edge), y0 = std::max(s.offset.y, shadow_edge);
+        const int x1 = std::min(s.offset.x + static_cast<int>(s.extent.width), rt_width - shadow_edge);
+        const int y1 = std::min(s.offset.y + static_cast<int>(s.extent.height), rt_height - shadow_edge);
+        context.render_cmd.setScissor(0, vk::Rect2D{ { x0, y0 }, { static_cast<uint32_t>(std::max(x1 - x0, 0)), static_cast<uint32_t>(std::max(y1 - y0, 0)) } });
+    }
+#endif
+
     if (ordered_fetch) {
         if (ordered_indices) {
             count = ordered_indices->count;
@@ -770,6 +789,10 @@ void draw(VKContext &context, SceGxmPrimitiveType type, SceGxmIndexFormat format
     } else {
         context.render_cmd.drawIndexed(count, instance_count, 0, base_vertex, 0);
     }
+#ifdef SENRAN_PORT
+    if (shadow_caster)
+        context.render_cmd.setScissor(0, context.scissor);
+#endif
     if (maskupdate && count && instance_count && context.record.writing_mask < 0.5f)
         context.render_target->mask_may_reject = true;
 

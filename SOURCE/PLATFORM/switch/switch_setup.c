@@ -32,6 +32,7 @@ static const char *const group_title[GROUP_COUNT] = { "DISPLAY", "PERFORMANCE", 
 static struct { const char *key; int value, group; const char *note; } config[] = {
     { "fps_counter", 1, DISPLAY, "true = tampilkan FPS di kiri atas (angka hijau, kotak hitam)" },
     { "aim_fix", 1, DISPLAY, "bidikan senapan selalu terlihat (digambar tanpa uji kedalaman); matikan bila ada penanda HUD yang tampil menembus tembok" },
+    { "shadow_edge_fix", 1, DISPLAY, "percobaan: cegah garis bayangan memanjang dari tepi peta bayangan; false = perilaku lama" },
     { "surface_sync", 0, DISPLAY, "true = salin hasil render ke memori game; hanya untuk resolution bulat" },
     { "zcull", 1, PERFORMANCE, "Vulkan: ZCULL (penolakan depth awal di GPU); false = kembali ke clear depth lewat transfer" },
     { "parallel", 1, PERFORMANCE, "game boleh mendahului renderer satu scene (tumpang tindih CPU dan GPU); matikan bila tampilan salah" },
