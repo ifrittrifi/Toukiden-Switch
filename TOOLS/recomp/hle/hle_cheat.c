@@ -1,6 +1,6 @@
 /* hle_cheat.c — cheat unlimited_money, unlock_all_mitama, max_mitama_skill, no_craft_material, dan unlock_all_equipment
    (config.ini, bawaan false). Cheat save hanya hidup di memori sampai pemain menyimpan game (lihat hle_cheat_overlay).
-   Zeni ada di dua tempat dalam save Toukiden 2: ringkasan (0x6F) dan data pemain (0x41EEB), u32 little-endian,
+   Money ada di dua tempat dalam save Toukiden 2: ringkasan (0x6F) dan data pemain (0x41EEB), u32 little-endian,
    tidak sejajar. Empat byte terakhir berkas = jumlah semua byte sebelumnya. Nilai diisi setiap kali save dimuat,
    bukan dikunci saat bermain. */
 #include <stdio.h>
@@ -88,7 +88,7 @@ uint8_t *hle_cheat_overlay(const char *path) {
     FILE *f = fopen(path, "rb");
     const int loaded = f && fread(data, 1, SAVE_SIZE, f) == SAVE_SIZE;
     if (f) fclose(f);
-    /* hanya berkas utuh: slot terisi (nama di 0x10), checksum cocok, dan kedua salinan zeni sama */
+    /* hanya berkas utuh: slot terisi (nama di 0x10), checksum cocok, dan kedua salinan money sama */
     if (!loaded || !data[0x10] || byte_sum(data) != get32(data + SAVE_SIZE - 4) || get32(data + money_at[0]) != get32(data + money_at[1])) {
         if (loaded && data[0x10]) fprintf(stderr, "[cheat] %s tidak dikenali, save tidak dicurangi\n", path);
         free(data);
@@ -101,7 +101,7 @@ uint8_t *hle_cheat_overlay(const char *path) {
     if (money == before && !mitama && !skill) { free(data); return NULL; }
     for (int k = 0; k < 2; k++) put32(data + money_at[k], money);
     put32(data + SAVE_SIZE - 4, byte_sum(data));
-    if (money != before) fprintf(stderr, "[cheat] zeni %u -> %u (hanya di memori) untuk %s\n", before, money, path);
+    if (money != before) fprintf(stderr, "[cheat] money %u -> %u (hanya di memori) untuk %s\n", before, money, path);
     if (mitama) fprintf(stderr, "[cheat] %u Mitama dibuka (hanya di memori) untuk %s\n", mitama, path);
     if (skill) fprintf(stderr, "[cheat] skill %u Mitama dimaksimalkan (hanya di memori) untuk %s\n", skill, path);
     return data;

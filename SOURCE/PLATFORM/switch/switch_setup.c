@@ -59,7 +59,7 @@ unsigned switch_config_trigger(int right) { return vita_button[trigger_button[ri
 static int r3_run = 1, seen_r3 = 0;   /* config.ini r3=run|off */
 static int old_controls = 0;          /* r3=demon: berkas dari pemetaan lama (ZL lari, R3 demon hand) */
 int switch_config_r3_run(void) { return r3_run; }
-#define ZENI_MAKS 9999999L
+#define MONEY_MAKS 9999999L
 static long unlimited_money = -1;   /* config.ini unlimited_money=false|angka; -1 = mati */
 static int no_craft_material = 0;   /* config.ini no_craft_material=true|false */
 static int unlock_all_equipment = 0;   /* config.ini unlock_all_equipment=true|false */
@@ -100,7 +100,7 @@ static void write_config(void) {
             if (config[i].group == group) fprintf(f, "# %s\n%s=%s\n", config[i].note, config[i].key, config[i].value ? "true" : "false");
     }
     fprintf(f, "\n# ===== CHEAT =====\n");
-    fprintf(f, "# false = mati, atau angka 0 sampai 9999999 = zeni diisi sebesar itu tiap save dimuat (baru tersimpan kalau kamu menyimpan game)\n");
+    fprintf(f, "# false = mati, atau angka 0 sampai 9999999 = money diisi sebesar itu tiap save dimuat (baru tersimpan kalau kamu menyimpan game)\n");
     if (unlimited_money < 0) fprintf(f, "unlimited_money=false\n");
     else fprintf(f, "unlimited_money=%ld\n", unlimited_money);
     fprintf(f, "# true = tempa/upgrade equipment di blacksmith tanpa butuh dan tanpa memotong material\n");
@@ -147,7 +147,7 @@ static void load_config(void) {
                 seen_money = 1;
                 if (!strcasecmp(text, "false")) unlimited_money = -1;
                 else if (end == text || *end || v < 0) fprintf(stderr, "[config] unlimited_money=%s tidak dikenali, cheat mati\n", text);
-                else unlimited_money = v > ZENI_MAKS ? ZENI_MAKS : v;
+                else unlimited_money = v > MONEY_MAKS ? MONEY_MAKS : v;
                 continue;
             }
             if (!strcmp(key, "no_craft_material")) {
