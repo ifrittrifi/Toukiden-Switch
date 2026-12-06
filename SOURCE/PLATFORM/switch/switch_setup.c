@@ -61,6 +61,8 @@ unsigned switch_config_trigger(int right) { return vita_button[trigger_button[ri
 static int r3_run = 1, seen_r3 = 0;   /* config.ini r3=run|off */
 static int old_controls = 0;          /* r3=demon: berkas dari pemetaan lama (ZL lari, R3 demon hand) */
 int switch_config_r3_run(void) { return r3_run; }
+#define ZENI_MAKS 9999999L
+static long unlimited_money = -1;   /* config.ini unlimited_money=false|angka; -1 = mati */
 
 int switch_config(const char *key) {
     for (unsigned i = 0; i < CONFIG_COUNT; i++)
@@ -89,6 +91,10 @@ static void write_config(void) {
         for (unsigned i = 0; i < CONFIG_COUNT; i++)
             if (config[i].group == group) fprintf(f, "# %s\n%s=%s\n", config[i].note, config[i].key, config[i].value ? "true" : "false");
     }
+    fprintf(f, "\n# ===== CHEAT (cadangkan folder savedata dulu) =====\n");
+    fprintf(f, "# false = mati, atau angka 0 sampai 9999999 = zeni diisi sebesar itu tiap save dimuat\n");
+    if (unlimited_money < 0) fprintf(f, "unlimited_money=false\n");
+    else fprintf(f, "unlimited_money=%ld\n", unlimited_money);
     fprintf(f, "\n# ===== CONTROLS =====\n# ZL dan ZR: l, r, triangle, circle, cross, square, lock, run, atau demon\n# demon = demon hand (sentuh layar), run = sentuh ikon lari di layar; berlaku selama ditahan\n# lock = selama ditahan, serangan Y/X/A tetap dianggap ditekan walau jari sudah dilepas; tekan tombol yang sama lagi untuk melepasnya\n");
     for (int i = 0; i < 2; i++) fprintf(f, "%s=%s\n", trigger_key[i], vita_button[trigger_button[i]].name);
     fprintf(f, "# R3 (tekan stik kanan): run = lari (sentuh ikon lari), off = tidak ada\nr3=%s\n", r3_run ? "run" : "off");
@@ -97,7 +103,7 @@ static void write_config(void) {
 
 static void load_config(void) {
     unsigned char seen[CONFIG_COUNT] = { 0 };
-    int seen_resolution = 0, old_format = 0, seen_trigger[2] = { 0, 0 };
+    int seen_resolution = 0, seen_money = 0, old_format = 0, seen_trigger[2] = { 0, 0 };
     FILE *f = fopen(BASE "/config.ini", "r");
     if (f) {
         char line[128], key[64], text[16];
@@ -109,6 +115,15 @@ static void load_config(void) {
                 if (!strcmp(key, renamed[i][0])) { strcpy(key, renamed[i][1]); break; }
             /* opsi yang sudah dihapus: berkas ditulis ulang supaya barisnya hilang */
             if (!strcmp(key, "screen_prediction") || !strcmp(key, "prediksi_layar") || !strcmp(key, "l3") || !strcmp(key, "aim_test")) { old_format = 1; continue; }
+            if (!strcmp(key, "unlimited_money")) {
+                char *end = text;
+                const long v = strtol(text, &end, 10);
+                seen_money = 1;
+                if (!strcasecmp(text, "false")) unlimited_money = -1;
+                else if (end == text || *end || v < 0) fprintf(stderr, "[config] unlimited_money=%s tidak dikenali, cheat mati\n", text);
+                else unlimited_money = v > ZENI_MAKS ? ZENI_MAKS : v;
+                continue;
+            }
             if (!strcmp(key, "r3")) { r3_run = strcasecmp(text, "off") != 0; old_controls = !strcasecmp(text, "demon"); seen_r3 = 1; continue; }
             if (!strcmp(key, "zl") || !strcmp(key, "zr")) {
                 const int side = key[1] == 'r';
@@ -145,13 +160,21 @@ static void load_config(void) {
        Berkas yang sempat memakai l3= sudah berisi zl=demon. */
     if (f && (old_controls || !seen_r3) && (trigger_button[0] == 0 || trigger_button[0] == 7)) trigger_button[0] = 8;
     old_format |= old_controls;
-    int incomplete = !seen_resolution || !seen_trigger[0] || !seen_trigger[1] || !seen_r3;
+    int incomplete = !seen_resolution || !seen_trigger[0] || !seen_trigger[1] || !seen_r3 || !seen_money;
     for (unsigned i = 0; i < CONFIG_COUNT; i++) incomplete |= !seen[i];
     if (!f || incomplete || old_format) write_config();
     for (unsigned i = 0; i < CONFIG_COUNT; i++) fprintf(stderr, "[config] %s=%s\n", config[i].key, config[i].value ? "true" : "false");
     fprintf(stderr, "[config] resolution=%.2f\n", resolution);
     for (int i = 0; i < 2; i++) fprintf(stderr, "[config] %s=%s\n", trigger_key[i], vita_button[trigger_button[i]].name);
     fprintf(stderr, "[config] r3=%s\n", r3_run ? "run" : "off");
+    fprintf(stderr, "[config] unlimited_money=%ld\n", unlimited_money);
+    if (unlimited_money >= 0) {
+        char number[16];
+        snprintf(number, sizeof number, "%ld", unlimited_money);
+        setenv("SENRAN_CHEAT_MONEY", number, 1);
+    } else {
+        unsetenv("SENRAN_CHEAT_MONEY");
+    }
 }
 
 /* Hanya memori (EMC) yang dinaikkan; CPU/GPU tetap. Sesi dibiarkan terbuka sampai proses selesai. */

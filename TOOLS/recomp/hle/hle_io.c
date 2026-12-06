@@ -10,6 +10,7 @@
 #include <errno.h>
 #include <ctype.h>
 #include "guest_io.h"
+void hle_cheat_on_read(const char *path);   /* hle_cheat.c */
 static int trace_io(void) { static int t = -1; if (__builtin_expect(t < 0, 0)) t = getenv("SENRAN_TRACE_IO") != NULL; return t; }   /* getenv sekali saja */
 
 void hle_map_path(const char *g, char *out, size_t cap) {
@@ -41,6 +42,7 @@ static uint32_t sce_errno(int e) { return 0x80010000u | (uint32_t)e; }
 static int fds[MAX_FD];
 void hlen_sceIoOpen(CPU *c) {      /* sceIoOpen(path, flags, mode) */
     char p[1024]; hle_map_path(GSTR(c->r[0]), p, sizeof p);
+    if (!(c->r[1] & 0x400)) hle_cheat_on_read(p);   /* kecuali dibuka untuk dikosongkan (TRUNC) */
     int fd = open(p, conv_flags(c->r[1]), 0666);
     if (trace_io()) fprintf(stderr, "[io] open %s -> %d\n", GSTR(c->r[0]), fd);
     if (fd < 0) { int e = errno; fprintf(stderr, "[io] gagal open %s (errno %d)\n", GSTR(c->r[0]), e); c->r[0] = sce_errno(e); return; }
