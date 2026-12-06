@@ -66,8 +66,6 @@ static int unlock_all_equipment = 0;   /* config.ini unlock_all_equipment=true|f
 static int unlock_all_mitama = 0;   /* config.ini unlock_all_mitama=true|false */
 static double focus_mult = 0, focus_rate = 0;   /* config.ini focus_regen_multiplier / focus_regen_per_second; 0 = mati */
 static int focus_nodelay = 0;   /* config.ini focus_regen_no_delay=true|false */
-static int cheat_dump = 0;    /* config.ini cheat_dump=true|false (dump memori untuk riset gauge) */
-static int memory_scan = 0;   /* config.ini memory_scan=true|false (alat pencari nilai, diagnostik) */
 static int max_mitama_skill = 0;   /* config.ini max_mitama_skill=true|false */
 
 /* perbaikan tampilan yang selalu aktif dan tidak ada di config.ini */
@@ -117,10 +115,6 @@ static void write_config(void) {
     fprintf(f, "focus_regen_no_delay=%s\n", focus_nodelay ? "true" : "false");
     fprintf(f, "# false = mati, atau angka Focus (skala 0 sampai 1000) yang diisi tiap detik, juga saat Focus sedang terpakai, tanpa jeda regen (mis. 300)\n");
     if (focus_rate > 0.0) fprintf(f, "focus_regen_per_second=%g\n", focus_rate); else fprintf(f, "focus_regen_per_second=false\n");
-    fprintf(f, "# true = alat pencari nilai memori (diagnostik): tekan L3 + minus sebelum dan sesudah memakai sesuatu, hasil ada di debug.log\n");
-    fprintf(f, "memory_scan=%s\n", memory_scan ? "true" : "false");
-    fprintf(f, "# true = dump memori untuk riset gauge (diagnostik): tekan plus + L3, layar berhenti sekitar 1 menit, hasil di cache/cheat/NN/\n");
-    fprintf(f, "cheat_dump=%s\n", cheat_dump ? "true" : "false");
     fprintf(f, "\n# ===== CONTROLS =====\n# ZL dan ZR: l, r, triangle, circle, cross, square, lock, run, atau demon\n# demon = demon hand (sentuh layar), run = sentuh ikon lari di layar; berlaku selama ditahan\n# lock = selama ditahan, serangan Y/X/A tetap dianggap ditekan walau jari sudah dilepas; tekan tombol yang sama lagi untuk melepasnya\n");
     for (int i = 0; i < 2; i++) fprintf(f, "%s=%s\n", trigger_key[i], vita_button[trigger_button[i]].name);
     fprintf(f, "# R3 (tekan stik kanan): run = lari (sentuh ikon lari), off = tidak ada\nr3=%s\n", r3_run ? "run" : "off");
@@ -129,7 +123,7 @@ static void write_config(void) {
 
 static void load_config(void) {
     unsigned char seen[CONFIG_COUNT] = { 0 };
-    int seen_resolution = 0, seen_money = 0, seen_material = 0, seen_unlock = 0, seen_mitama = 0, seen_mskill = 0, seen_scan = 0, seen_dump = 0, seen_fm = 0, seen_fr = 0, seen_fn = 0, obsolete = 0, old_format = 0, seen_trigger[2] = { 0, 0 };
+    int seen_resolution = 0, seen_money = 0, seen_material = 0, seen_unlock = 0, seen_mitama = 0, seen_mskill = 0, seen_fm = 0, seen_fr = 0, seen_fn = 0, obsolete = 0, old_format = 0, seen_trigger[2] = { 0, 0 };
     FILE *f = fopen(BASE "/config.ini", "r");
     if (f) {
         char line[128], key[64], text[16];
@@ -140,7 +134,7 @@ static void load_config(void) {
             for (unsigned i = 0; i < sizeof renamed / sizeof renamed[0]; i++)
                 if (!strcmp(key, renamed[i][0])) { strcpy(key, renamed[i][1]); break; }
             /* opsi yang sudah dihapus: berkas ditulis ulang supaya barisnya hilang */
-            if (!strcmp(key, "screen_prediction") || !strcmp(key, "prediksi_layar") || !strcmp(key, "l3") || !strcmp(key, "aim_test")) { old_format = 1; continue; }
+            if (!strcmp(key, "screen_prediction") || !strcmp(key, "prediksi_layar") || !strcmp(key, "l3") || !strcmp(key, "aim_test") || !strcmp(key, "memory_scan") || !strcmp(key, "cheat_dump")) { old_format = 1; continue; }
             if (!strcmp(key, "unlimited_money")) {
                 char *end = text;
                 const long v = strtol(text, &end, 10);
@@ -194,18 +188,6 @@ static void load_config(void) {
                 if (value >= 0) focus_nodelay = value;
                 continue;
             }
-            if (!strcmp(key, "cheat_dump")) {
-                const int value = parse_bool(text);
-                seen_dump = 1;
-                if (value >= 0) cheat_dump = value;
-                continue;
-            }
-            if (!strcmp(key, "memory_scan")) {
-                const int value = parse_bool(text);
-                seen_scan = 1;
-                if (value >= 0) memory_scan = value;
-                continue;
-            }
             if (!strcmp(key, "r3")) { r3_run = strcasecmp(text, "off") != 0; old_controls = !strcasecmp(text, "demon"); seen_r3 = 1; continue; }
             if (!strcmp(key, "zl") || !strcmp(key, "zr")) {
                 const int side = key[1] == 'r';
@@ -243,7 +225,7 @@ static void load_config(void) {
        Berkas yang sempat memakai l3= sudah berisi zl=demon. */
     if (f && (old_controls || !seen_r3) && (trigger_button[0] == 0 || trigger_button[0] == 7)) trigger_button[0] = 8;
     old_format |= old_controls;
-    int incomplete = !seen_resolution || !seen_trigger[0] || !seen_trigger[1] || !seen_r3 || !seen_money || !seen_material || !seen_unlock || !seen_mitama || !seen_mskill || !seen_scan || !seen_dump || !seen_fm || !seen_fr || !seen_fn || obsolete;
+    int incomplete = !seen_resolution || !seen_trigger[0] || !seen_trigger[1] || !seen_r3 || !seen_money || !seen_material || !seen_unlock || !seen_mitama || !seen_mskill || !seen_fm || !seen_fr || !seen_fn || obsolete;
     for (unsigned i = 0; i < CONFIG_COUNT; i++) incomplete |= !seen[i];
     if (!f || incomplete || old_format) write_config();
     for (unsigned i = 0; i < CONFIG_COUNT; i++) fprintf(stderr, "[config] %s=%s\n", config[i].key, config[i].value ? "true" : "false");
@@ -270,17 +252,11 @@ static void load_config(void) {
     fprintf(stderr, "[config] max_mitama_skill=%s\n", max_mitama_skill ? "true" : "false");
     if (max_mitama_skill) setenv("SENRAN_CHEAT_MITAMASKILL", "1", 1);
     else unsetenv("SENRAN_CHEAT_MITAMASKILL");
-    fprintf(stderr, "[config] memory_scan=%s\n", memory_scan ? "true" : "false");
     fprintf(stderr, "[config] focus_regen_multiplier=%g focus_regen_per_second=%g\n", focus_mult, focus_rate);
     if (focus_mult > 1.0) { char n[32]; snprintf(n, sizeof n, "%g", focus_mult); setenv("SENRAN_FOCUS_MULT", n, 1); } else unsetenv("SENRAN_FOCUS_MULT");
     if (focus_rate > 0.0) { char n[32]; snprintf(n, sizeof n, "%g", focus_rate); setenv("SENRAN_FOCUS_RATE", n, 1); } else unsetenv("SENRAN_FOCUS_RATE");
     fprintf(stderr, "[config] focus_regen_no_delay=%s\n", focus_nodelay ? "true" : "false");
     if (focus_nodelay) setenv("SENRAN_FOCUS_NODELAY", "1", 1); else unsetenv("SENRAN_FOCUS_NODELAY");
-    fprintf(stderr, "[config] cheat_dump=%s\n", cheat_dump ? "true" : "false");
-    if (cheat_dump) setenv("SENRAN_CHEATDUMP", "1", 1);
-    else unsetenv("SENRAN_CHEATDUMP");
-    if (memory_scan) setenv("SENRAN_MEMSCAN", "1", 1);
-    else unsetenv("SENRAN_MEMSCAN");
 }
 
 /* Hanya memori (EMC) yang dinaikkan; CPU/GPU tetap. Sesi dibiarkan terbuka sampai proses selesai. */
