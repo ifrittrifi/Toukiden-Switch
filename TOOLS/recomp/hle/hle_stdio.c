@@ -23,10 +23,10 @@ static FILE *host_file(uint32_t g) {
     for (int i = 0; i < MAX_FILES; i++) if (files[i].f && files[i].guest == g) { r = files[i].f; break; }
     pthread_mutex_unlock(&files_lock); return r;
 }
-void hle_cheat_on_read(const char *path);   /* hle_cheat.c */
+int hle_cheat_path(const char *path, char *out, size_t cap);   /* hle_cheat.c */
 void hlen_fopen(CPU *c) {
     char p[1024]; hle_map_path(GSTR(c->r[0]), p, sizeof p);
-    if (GSTR(c->r[1])[0] == 'r') hle_cheat_on_read(p);
+    if (!strcmp(GSTR(c->r[1]), "r") || !strcmp(GSTR(c->r[1]), "rb")) hle_cheat_path(p, p, sizeof p);
     FILE *f = fopen(p, GSTR(c->r[1]));
     if (trace_io()) fprintf(stderr, "[io] fopen %s (%s) -> %s\n", GSTR(c->r[0]), GSTR(c->r[1]), f ? "ok" : "gagal");
     if (!f) { fprintf(stderr, "[io] gagal fopen %s\n", GSTR(c->r[0])); A0 = 0; return; }

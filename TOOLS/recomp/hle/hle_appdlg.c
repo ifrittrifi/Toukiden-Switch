@@ -15,6 +15,7 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include "guest_io.h"
+void hle_cheat_undo(const char *path, uint8_t *snap, uint32_t size, uint64_t offset);   /* hle_cheat.c */
 
 #define RET(v) do { c->r[0] = (uint32_t)(v); return; } while (0)
 #define OK(n)  void hlen_##n(CPU *c) { c->r[0] = 0; }
@@ -74,7 +75,7 @@ void hlen_sceAppUtilSaveDataDataSave(CPU *c) {   /* (slot*, files*, num, mount*,
         if (buf && size) {
             void *snap = malloc(size);
             if (!snap) bad = 1;
-            else { memcpy(snap, MEM + buf, size); bad = pwrite(fd, snap, size, (off_t)off) != (ssize_t)size; free(snap); }
+            else { memcpy(snap, MEM + buf, size); hle_cheat_undo(p, snap, size, off); bad = pwrite(fd, snap, size, (off_t)off) != (ssize_t)size; free(snap); }
         }
         if (mode == 1 && ftruncate(fd, (off_t)(off + size))) bad = 1;     /* FILE_TRUNCATE */
         if (close(fd) || bad) RET(APPUTIL_ERR_NO_SPACE);
