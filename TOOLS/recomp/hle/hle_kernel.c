@@ -490,7 +490,17 @@ void hlen_sceKernelGetThreadId(CPU *c) { c->r[0] = uid_of(tls_tid ? tls_tid : ma
 /* Game menunggu vblank dan antrean dengan memanggil jeda 1 us berulang-ulang (f_8145250C). Di Switch jeda sependek itu
    sama saja dengan berputar: satu inti terpakai tanpa pekerjaan. Jeda paling pendek dibulatkan ke atas. */
 #define DELAY_MIN_US 100u
-static void delay_thread(CPU *c) { usleep(c->r[0] < DELAY_MIN_US ? DELAY_MIN_US : c->r[0]); c->r[0] = 0; }
+/* pengukuran (senran_perf.h): total waktu dan jumlah jeda DelayThread semua thread game */
+uint64_t hle_delay_ns, hle_delay_calls;
+static void delay_thread(CPU *c) {
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    usleep(c->r[0] < DELAY_MIN_US ? DELAY_MIN_US : c->r[0]);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    __atomic_fetch_add(&hle_delay_ns, (uint64_t)((t1.tv_sec - t0.tv_sec) * 1000000000LL + (t1.tv_nsec - t0.tv_nsec)), __ATOMIC_RELAXED);
+    __atomic_fetch_add(&hle_delay_calls, 1, __ATOMIC_RELAXED);
+    c->r[0] = 0;
+}
 void hlen_sceKernelDelayThread(CPU *c) { delay_thread(c); }      /* sceKernelDelayThread(us) */
 void hlen_sceKernelDelayThreadCB(CPU *c) { delay_thread(c); }    /* sceKernelDelayThreadCB(us) */
 void hlen_sceKernelChangeThreadPriority(CPU *c) { (void)c; c->r[0] = 0; }   /* sceKernelChangeThreadPriority: prioritas tidak diemulasi di host */

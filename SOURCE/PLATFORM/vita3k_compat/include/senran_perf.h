@@ -8,6 +8,8 @@
 #include <cstdio>
 
 extern "C" int switch_config(const char *key);   // switch_setup.c
+extern "C" uint64_t hle_delay_ns, hle_delay_calls;   // hle_kernel.c: total jeda DelayThread semua thread game
+extern std::atomic<uint64_t> senran_vblank_wait_ns, senran_vblank_wait_calls;   // compat.cpp: menunggu vblank
 #ifdef __SWITCH__
 extern "C" void switch_report_threads(uint64_t window_ns);   // beban CPU per thread (switch_setup.c)
 #endif
@@ -137,6 +139,13 @@ inline void swap_tick() {
                      (unsigned long long)(tex[3] - last_tex[3]), (unsigned long long)(tex[4] - last_tex[4]));
         for (int i = 0; i < 5; i++)
             last_tex[i] = tex[i];
+        static uint64_t last_delay[2], last_vb[2];
+        const uint64_t delay_now[2] = { __atomic_load_n(&hle_delay_ns, __ATOMIC_RELAXED), __atomic_load_n(&hle_delay_calls, __ATOMIC_RELAXED) };
+        const uint64_t vb_now[2] = { senran_vblank_wait_ns.load(), senran_vblank_wait_calls.load() };
+        std::fprintf(stderr, "[game] tunggu per frame (semua thread game): DelayThread=%.1f ms (%.0f kali) vblank=%.1f ms (%.1f kali)\n",
+                     double(delay_now[0] - last_delay[0]) / 1e6 / 600.0, double(delay_now[1] - last_delay[1]) / 600.0,
+                     double(vb_now[0] - last_vb[0]) / 1e6 / 600.0, double(vb_now[1] - last_vb[1]) / 600.0);
+        for (int i = 0; i < 2; i++) { last_delay[i] = delay_now[i]; last_vb[i] = vb_now[i]; }
         static uint64_t last_skipped;
         const uint64_t skipped_now = tex_hash_skipped.load();
         std::fprintf(stderr, "[tekstur] hash dilewati/frame (hash_hemat): %.0f\n", double(skipped_now - last_skipped) / 600.0);

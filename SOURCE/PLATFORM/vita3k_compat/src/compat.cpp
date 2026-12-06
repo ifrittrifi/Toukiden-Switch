@@ -13,6 +13,7 @@
 #include <config/state.h>
 #include <ngs/state.h>
 #include <util/log.h>
+#include <atomic>
 #include <condition_variable>
 #include <thread>
 #include <chrono>
@@ -181,9 +182,14 @@ static void vblank_thread_fn(EmuEnvState *emuenv) {
 void compat_start_vblank(EmuEnvState &emuenv) {
     emuenv.display.vblank_thread = std::make_unique<std::thread>(vblank_thread_fn, &emuenv);
 }
+// pengukuran (senran_perf.h): total waktu game menunggu vblank (sceDisplayWaitSetFrameBuf*)
+std::atomic<uint64_t> senran_vblank_wait_ns{ 0 }, senran_vblank_wait_calls{ 0 };
 static void wait_until_vblank(EmuEnvState &emuenv, uint64_t target) {
+    const auto t0 = std::chrono::steady_clock::now();
     std::unique_lock<std::mutex> l(vblank_mtx);
     vblank_cv.wait(l, [&] { return emuenv.display.vblank_count >= target || emuenv.display.abort.load(); });
+    senran_vblank_wait_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
+    senran_vblank_wait_calls++;
 }
 
 // SceDisplayFrameBuf (vita-headers psp2/display.h): size, base, pitch, pixelformat, width, height (0x18 byte)
