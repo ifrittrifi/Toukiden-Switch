@@ -5,6 +5,7 @@
 #include "hle_util.h"
 #include <time.h>
 #include <string.h>
+#include <stdlib.h>
 
 typedef struct { uint32_t buttons; uint8_t lx, ly, rx, ry, touch; } HleInput;   /* touch: bit0 ikon lari, bit1 demon hand */
 HleInput hle_input_state = { 0, 128, 128, 128, 128, 0 };
