@@ -2,7 +2,7 @@
    Hasil riset dump memori [T temuan, D belum diuji tulis]: objek kelas vtable 0x818D2774 (satu instance), Focus sekarang
    = float di +0x11C (skala 0..1000), maks di +0x118 dan +0x120 (1000).                                             [D]
    Tiap panggilan tick: bila Focus turun (dipakai), tidak diubah; bila naik (regen bawaan) ditambah (pengali-1) * kenaikan;
-   bila belum penuh, ditambah rate * detik, juga saat Focus sedang terpakai. Nilai dibatasi ke [0, maks].
+   bila belum penuh, ditambah rate * detik, juga saat Focus sedang terpakai; no_delay: regen mengikuti kurva bawaan tanpa jeda. Nilai dibatasi ke [0, maks].
    Objek dicari lewat vtable di heap, dicek ulang kalau vtable atau nilainya tidak masuk akal.
    config.ini: focus_regen_multiplier (false|angka>1), focus_regen_per_second (false|angka, skala 0..1000). */
 #include "recomp_funcs.h"
@@ -22,7 +22,22 @@ static int f_nodelay;
 static uint32_t obj;
 static float prev; static int have_prev;
 static uint64_t last_us, next_scan_us;
-static float learned;   /* kecepatan regen bawaan (Focus/detik) yang diamati */
+static float regen_t;   /* detik sejak regen dimulai (di-reset tiap Focus terpakai atau penuh) */
+/* Kurva regen bawaan game, diukur dari log: tambahan Focus per frame terhadap detik sejak regen dimulai (naik makin cepat). */
+static const float regen_curve[][2] = {
+    {0.00f, 1.260f}, {0.24f, 1.440f}, {0.47f, 1.620f}, {0.74f, 1.826f}, {0.97f, 1.980f}, {1.20f, 2.160f}, {1.47f, 2.888f},
+    {1.73f, 3.615f}, {1.97f, 4.252f}, {2.24f, 4.979f}, {2.48f, 5.616f}, {2.71f, 6.253f}, {2.93f, 6.889f}, {3.14f, 7.435f},
+    {3.37f, 8.072f}, {3.61f, 8.708f}, {3.74f, 9.072f} };
+static float curve_at(float t) {
+    const int n = (int)(sizeof regen_curve / sizeof regen_curve[0]);
+    if (t <= regen_curve[0][0]) return regen_curve[0][1];
+    for (int i = 1; i < n; i++)
+        if (t <= regen_curve[i][0]) {
+            const float a = regen_curve[i - 1][0], b = regen_curve[i][0];
+            return regen_curve[i - 1][1] + (regen_curve[i][1] - regen_curve[i - 1][1]) * (t - a) / (b - a);
+        }
+    return regen_curve[n - 1][1];   /* sesudah ujung kurva: tetap di kecepatan terakhir */
+}
 static uint64_t bad_us; static int last_sign; static int logged, nlog; static uint64_t log_us;
 
 static int hle_focus_trace_on(void) { static int on = -1; if (on < 0) on = getenv("SENRAN_FOCUS_MULT") || getenv("SENRAN_FOCUS_RATE") || getenv("SENRAN_FOCUS_NODELAY"); return on; }
@@ -70,12 +85,14 @@ void hle_focus_tick(void) {
     if (dt > 0.25f) dt = 0.25f;   /* setelah tersendat jangan melonjak */
     if (have_prev && dt > 0.0f) {
         float add = 0.0f;
-        if (cur > prev) {
-            float obs = (cur - prev) / dt;   /* regen bawaan: belajar kecepatannya (lonjakan besar seperti item diabaikan) */
-            if (obs < max * 0.5f) learned = learned > 0.0f ? 0.9f * learned + 0.1f * obs : obs;
-            if (f_mult > 1.0f) add = (f_mult - 1.0f) * (cur - prev);
-        } else if (cur == prev && cur < max && f_nodelay && learned > 0.0f)
-            add = learned * (f_mult > 1.0f ? f_mult : 1.0f) * dt;   /* focus_regen_no_delay: tidak sedang terpakai -> langsung terisi sebesar regen bawaan (x pengali bila ada) */
+        const float delta = cur - prev;
+        if (delta < -0.01f || cur >= max) regen_t = 0.0f;   /* dipakai atau penuh: kurva regen mulai dari awal */
+        else if (f_nodelay && delta <= 15.0f) {
+            /* tanpa jeda: tiap frame tidak terpakai langsung ditambah sesuai kurva regen bawaan (x pengali bila ada); tambahan bawaan game ditimpa */
+            const float target = prev + curve_at(regen_t) * (f_mult > 1.0f ? f_mult : 1.0f);
+            add = target - cur;
+            regen_t += dt;
+        } else if (delta > 0.0f && f_mult > 1.0f) add = (f_mult - 1.0f) * delta;
         if (cur < max && f_rate > 0.0f) add += f_rate * dt;   /* tetap berlaku walau Focus sedang terpakai */
         float read = cur;
         /* bukti uji: catat tiap perubahan nilai Focus (turun = dipakai, naik = regen) beserta waktunya; paling sering tiap 100 ms, maks 1000 baris */
@@ -85,7 +102,7 @@ void hle_focus_tick(void) {
             fprintf(stderr, "[focus] t=%llu ms Focus %g -> %g (%s %g, dt=%.0f ms) tambah-cheat=%g\n", (unsigned long long)(us / 1000), prev, read,
                     read > prev ? "naik" : "turun", read - prev, dt * 1000.0f, add);
         }
-        if (add > 0.0f) { cur += add; if (cur > max) cur = max; stf(obj + OFS_CUR, cur); }
+        if (add != 0.0f) { cur += add; if (cur > max) cur = max; if (cur < 0.0f) cur = 0.0f; stf(obj + OFS_CUR, cur); }
     }
     prev = cur; have_prev = 1;
 }

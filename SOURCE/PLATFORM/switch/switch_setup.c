@@ -113,7 +113,7 @@ static void write_config(void) {
     fprintf(f, "max_mitama_skill=%s\n", max_mitama_skill ? "true" : "false");
     fprintf(f, "# gauge Focus: false = mati, atau angka pengali regen bawaan (mis. 3 = tiga kali lebih cepat, minimal 1.1)\n");
     if (focus_mult > 1.0) fprintf(f, "focus_regen_multiplier=%g\n", focus_mult); else fprintf(f, "focus_regen_multiplier=false\n");
-    fprintf(f, "# true = hilangkan jeda regen: saat Focus tidak sedang terpakai langsung terisi sebesar regen bawaan (dikali focus_regen_multiplier bila diisi); kecepatan regen bawaan dipelajari otomatis setelah game meregen sekali\n");
+    fprintf(f, "# true = hilangkan jeda regen: saat Focus tidak sedang terpakai langsung terisi mengikuti kurva regen bawaan game yang makin cepat (dikali focus_regen_multiplier bila diisi)\n");
     fprintf(f, "focus_regen_no_delay=%s\n", focus_nodelay ? "true" : "false");
     fprintf(f, "# false = mati, atau angka Focus (skala 0 sampai 1000) yang diisi tiap detik, juga saat Focus sedang terpakai, tanpa jeda regen (mis. 300)\n");
     if (focus_rate > 0.0) fprintf(f, "focus_regen_per_second=%g\n", focus_rate); else fprintf(f, "focus_regen_per_second=false\n");
