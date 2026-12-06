@@ -62,67 +62,66 @@ static void toukiden_draw_dump(VKContext &context, int type, int format, uint32_
 extern SceGxmTexture toukiden_frag_tex[SCE_GXM_MAX_TEXTURE_UNITS];   // texture.cpp
 extern bool toukiden_frag_surface[SCE_GXM_MAX_TEXTURE_UNITS];
 
-// Mulut hitam: catat tekstur yang dipakai shader wajah (fs 257adbec18003bdd). Tiap kombinasi dicatat sekali ke
-// debug.log ([wajah]). Menekan L3 + R3 juga menyimpan isi mentahnya ke folder texdump (paling banyak 3 kali).
+// Mulut hitam: saat L3 + R3 ditekan, semua draw di target utama yang memakai 3 tekstur atau lebih pada satu frame
+// dicatat ke debug.log ([wajah]) dan isi mentah teksturnya disimpan ke folder texdump. Paling banyak 2 kali per sesi.
+// Shader wajah tidak sama di tiap adegan, jadi tidak disaring per shader.
 static void toukiden_face_probe(VKContext &context, const MemState &mem) {
-    static constexpr uint8_t face[8] = { 0x25, 0x7a, 0xdb, 0xec, 0x18, 0x00, 0x3b, 0xdd };
-    static std::vector<uint64_t> logged, saved;
-    static unsigned frame, saves, lines;
+    static std::vector<uint64_t> saved;
+    static unsigned frame, saves, files, number;
     static bool held, requested;
-    const unsigned swaps = senran_perf::swap_total.load(std::memory_order_relaxed);
     const bool combo = switch_capture_combo() != 0;
-    if (combo && !held && saves < 3) requested = true;
+    const bool pressed = combo && !held;
     held = combo;
-    if (requested) {   // simpan satu frame penuh sesudah tombol ditekan
+    if (!pressed && !requested && saves == 0)
+        return;   // tidak dipakai: tanpa biaya tambahan
+
+    const unsigned swaps = senran_perf::swap_total.load(std::memory_order_relaxed);
+    // tekanan yang berdekatan (tombol memantul) tidak dihitung dua kali
+    if (pressed && saves < 2 && (saves == 0 || swaps - frame > 60))
+        requested = true;
+    if (requested) {   // satu frame penuh sesudah tombol ditekan
         requested = false;
         frame = swaps + 1;
-        saved.clear();
         saves++;
+        saved.clear();
+        number = 0;
     }
+    if (swaps != frame || context.render_target->width < 960)
+        return;
 
     const auto *fdata = static_cast<const VKFragmentProgram *>(context.record.fragment_program.get(mem)->renderer_data.get());
-    if (!std::equal(face, face + sizeof(face), fdata->hash.begin()))
+    if (fdata->texture_count < 3)
         return;
-    const bool saving = saves > 0 && swaps == frame;
-    for (unsigned unit = 0; unit < 4 && unit < fdata->texture_count; unit++) {
+    const std::string fs = hex_string(fdata->hash).substr(0, 16);
+    const unsigned draw = number++;
+    for (unsigned unit = 0; unit < fdata->texture_count && unit < SCE_GXM_MAX_TEXTURE_UNITS; unit++) {
         const SceGxmTexture &t = toukiden_frag_tex[unit];
         const uint32_t addr = t.data_addr << 2;
         const unsigned fmt = static_cast<unsigned>(gxm::get_format(t));
+        const unsigned type = static_cast<unsigned>(t.texture_type()) >> 29;
         const unsigned width = gxm::get_width(t), height = gxm::get_height(t);
-        const uint64_t key = (static_cast<uint64_t>(addr) << 32) ^ (static_cast<uint64_t>(fmt) << 8) ^ (width << 18) ^ (height << 4) ^ unit;
-        const bool log_it = lines < 400 && std::find(logged.begin(), logged.end(), key) == logged.end();
-        const bool save_it = saving && std::find(saved.begin(), saved.end(), key) == saved.end();
-        if (!log_it && !save_it)
-            continue;
+        const bool surface = toukiden_frag_surface[unit];
+        std::fprintf(stderr, "[wajah] %u.%u fs=%s unit=%u addr=%08x fmt=%08x tipe=%u %ux%u gamma=%u pal=%08x surface=%d\n",
+            saves, draw, fs.c_str(), unit, addr, fmt, type, width, height, static_cast<unsigned>(t.gamma_mode),
+            t.palette_addr << 6, static_cast<int>(surface));
+        const uint64_t key = (static_cast<uint64_t>(addr) << 32) ^ (static_cast<uint64_t>(fmt) << 3) ^ (width << 16) ^ height;
+        if (surface || !addr || files >= 600 || std::find(saved.begin(), saved.end(), key) != saved.end())
+            continue;   // isi surface hanya ada di GPU, tidak bisa disimpan dari memori game
+        saved.push_back(key);
         const uint32_t size = gxm::texture_size_first_mip(t);
-        const uint8_t *data = addr ? Ptr<const uint8_t>(addr).get(mem) : nullptr;
-        size_t zeros = 0;
-        uint32_t sum = 2166136261u;
-        for (uint32_t i = 0; data && i < size; i++) {
-            zeros += data[i] == 0;
-            sum = (sum ^ data[i]) * 16777619u;
-        }
-        if (log_it) {
-            logged.push_back(key);
-            lines++;
-            std::fprintf(stderr, "[wajah] swap=%u unit=%u addr=%08x fmt=%08x tipe=%x %ux%u mip=%u gamma=%u pal=%08x surface=%d "
-                                 "ukuran=%u nol=%zu%% sum=%08x\n",
-                swaps, unit, addr, fmt, static_cast<unsigned>(t.texture_type()), width, height, static_cast<unsigned>(t.mip_count),
-                static_cast<unsigned>(t.gamma_mode), t.palette_addr << 6, static_cast<int>(toukiden_frag_surface[unit]), size,
-                size ? zeros * 100 / size : 0, sum);
-        }
-        if (save_it) {
-            saved.push_back(key);
-            static const char *folder = "sdmc:/switch/Toukiden2-Switch/texdump";
-            mkdir(folder, 0777);
-            char path[192];
-            std::snprintf(path, sizeof(path), "%s/%u_u%u_%08x_%08x_t%x_%ux%u.bin", folder, saves, unit, addr, fmt,
-                static_cast<unsigned>(t.texture_type()), width, height);
-            if (std::FILE *file = data ? std::fopen(path, "wb") : nullptr) {
-                std::fwrite(data, 1, size, file);
-                std::fclose(file);
-                std::fprintf(stderr, "[wajah] disimpan %s\n", path);
-            }
+        const uint8_t *data = Ptr<const uint8_t>(addr).get(mem);
+        if (!data || size > 4 * 1024 * 1024)
+            continue;
+        static const char *folder = "sdmc:/switch/Toukiden2-Switch/texdump";
+        mkdir(folder, 0777);
+        char path[192];
+        std::snprintf(path, sizeof(path), "%s/%u_%08x_%08x_t%u_%ux%u.bin", folder, saves, addr, fmt, type, width, height);
+        if (std::FILE *file = std::fopen(path, "wb")) {
+            std::fwrite(data, 1, size, file);
+            std::fclose(file);
+            files++;
+        } else {
+            std::fprintf(stderr, "[wajah] gagal menyimpan %s\n", path);
         }
     }
 }
