@@ -18,6 +18,7 @@
 #define OFS_MAX 0x118u
 
 static float f_mult = -1.0f, f_rate = -1.0f;
+static int f_nodelay;
 static uint32_t obj;
 static float prev; static int have_prev;
 static uint64_t last_us, next_scan_us;
@@ -43,7 +44,7 @@ static int valid(uint32_t o, float *cur, float *max) {
 void hle_focus_tick(void) {
     if (f_mult < -0.5f) {
         const char *m = getenv("SENRAN_FOCUS_MULT"), *r = getenv("SENRAN_FOCUS_RATE");
-        f_mult = m ? (float)atof(m) : 0.0f; f_rate = r ? (float)atof(r) : 0.0f;
+        f_mult = m ? (float)atof(m) : 0.0f; f_rate = r ? (float)atof(r) : 0.0f; f_nodelay = getenv("SENRAN_FOCUS_NODELAY") != NULL;
     }
     struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
     uint64_t us = (uint64_t)ts.tv_sec * 1000000u + ts.tv_nsec / 1000;
@@ -72,8 +73,8 @@ void hle_focus_tick(void) {
             float obs = (cur - prev) / dt;   /* regen bawaan: belajar kecepatannya (lonjakan besar seperti item diabaikan) */
             if (obs < max * 0.5f) learned = learned > 0.0f ? 0.9f * learned + 0.1f * obs : obs;
             if (f_mult > 1.0f) add = (f_mult - 1.0f) * (cur - prev);
-        } else if (cur == prev && cur < max && f_mult > 1.0f && f_rate <= 0.0f && learned > 0.0f)
-            add = learned * f_mult * dt;   /* pengali tanpa rate: jeda regen dihapus, tidak sedang terpakai -> terisi sebesar regen bawaan x pengali */
+        } else if (cur == prev && cur < max && f_nodelay && learned > 0.0f)
+            add = learned * (f_mult > 1.0f ? f_mult : 1.0f) * dt;   /* focus_regen_no_delay: tidak sedang terpakai -> langsung terisi sebesar regen bawaan (x pengali bila ada) */
         if (cur < max && f_rate > 0.0f) add += f_rate * dt;   /* tetap berlaku walau Focus sedang terpakai */
         float read = cur;
         if (add > 0.0f) { cur += add; if (cur > max) cur = max; stf(obj + OFS_CUR, cur); }

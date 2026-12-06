@@ -67,6 +67,7 @@ static int no_craft_material = 0;   /* config.ini no_craft_material=true|false *
 static int unlock_all_equipment = 0;   /* config.ini unlock_all_equipment=true|false */
 static int unlock_all_mitama = 0;   /* config.ini unlock_all_mitama=true|false */
 static double focus_mult = 0, focus_rate = 0;   /* config.ini focus_regen_multiplier / focus_regen_per_second; 0 = mati */
+static int focus_nodelay = 0;   /* config.ini focus_regen_no_delay=true|false */
 static int cheat_dump = 0;    /* config.ini cheat_dump=true|false (dump memori untuk riset gauge) */
 static int memory_scan = 0;   /* config.ini memory_scan=true|false (alat pencari nilai, diagnostik) */
 static int max_mitama_skill = 0;   /* config.ini max_mitama_skill=true|false */
@@ -110,8 +111,10 @@ static void write_config(void) {
     fprintf(f, "unlock_all_mitama=%s\n", unlock_all_mitama ? "true" : "false");
     fprintf(f, "# true = semua skill dan tingkat Mitama yang dimiliki dinaikkan ke 3 saat save dimuat (baru tersimpan kalau kamu menyimpan game)\n");
     fprintf(f, "max_mitama_skill=%s\n", max_mitama_skill ? "true" : "false");
-    fprintf(f, "# gauge Focus: false = mati, atau angka pengali regen bawaan (mis. 3 = tiga kali lebih cepat, minimal 1.1); jeda regen ikut dihapus bila focus_regen_per_second=false\n");
+    fprintf(f, "# gauge Focus: false = mati, atau angka pengali regen bawaan (mis. 3 = tiga kali lebih cepat, minimal 1.1)\n");
     if (focus_mult > 1.0) fprintf(f, "focus_regen_multiplier=%g\n", focus_mult); else fprintf(f, "focus_regen_multiplier=false\n");
+    fprintf(f, "# true = hilangkan jeda regen: saat Focus tidak sedang terpakai langsung terisi sebesar regen bawaan (dikali focus_regen_multiplier bila diisi); kecepatan regen bawaan dipelajari otomatis setelah game meregen sekali\n");
+    fprintf(f, "focus_regen_no_delay=%s\n", focus_nodelay ? "true" : "false");
     fprintf(f, "# false = mati, atau angka Focus (skala 0 sampai 1000) yang diisi tiap detik, juga saat Focus sedang terpakai, tanpa jeda regen (mis. 300)\n");
     if (focus_rate > 0.0) fprintf(f, "focus_regen_per_second=%g\n", focus_rate); else fprintf(f, "focus_regen_per_second=false\n");
     fprintf(f, "# true = alat pencari nilai memori (diagnostik): tekan L3 + minus sebelum dan sesudah memakai sesuatu, hasil ada di debug.log\n");
@@ -126,7 +129,7 @@ static void write_config(void) {
 
 static void load_config(void) {
     unsigned char seen[CONFIG_COUNT] = { 0 };
-    int seen_resolution = 0, seen_money = 0, seen_material = 0, seen_unlock = 0, seen_mitama = 0, seen_mskill = 0, seen_scan = 0, seen_dump = 0, seen_fm = 0, seen_fr = 0, old_format = 0, seen_trigger[2] = { 0, 0 };
+    int seen_resolution = 0, seen_money = 0, seen_material = 0, seen_unlock = 0, seen_mitama = 0, seen_mskill = 0, seen_scan = 0, seen_dump = 0, seen_fm = 0, seen_fr = 0, seen_fn = 0, old_format = 0, seen_trigger[2] = { 0, 0 };
     FILE *f = fopen(BASE "/config.ini", "r");
     if (f) {
         char line[128], key[64], text[16];
@@ -185,6 +188,12 @@ static void load_config(void) {
                 else *dst = v;
                 continue;
             }
+            if (!strcmp(key, "focus_regen_no_delay")) {
+                const int value = parse_bool(text);
+                seen_fn = 1;
+                if (value >= 0) focus_nodelay = value;
+                continue;
+            }
             if (!strcmp(key, "cheat_dump")) {
                 const int value = parse_bool(text);
                 seen_dump = 1;
@@ -233,7 +242,7 @@ static void load_config(void) {
        Berkas yang sempat memakai l3= sudah berisi zl=demon. */
     if (f && (old_controls || !seen_r3) && (trigger_button[0] == 0 || trigger_button[0] == 7)) trigger_button[0] = 8;
     old_format |= old_controls;
-    int incomplete = !seen_resolution || !seen_trigger[0] || !seen_trigger[1] || !seen_r3 || !seen_money || !seen_material || !seen_unlock || !seen_mitama || !seen_mskill || !seen_scan || !seen_dump || !seen_fm || !seen_fr;
+    int incomplete = !seen_resolution || !seen_trigger[0] || !seen_trigger[1] || !seen_r3 || !seen_money || !seen_material || !seen_unlock || !seen_mitama || !seen_mskill || !seen_scan || !seen_dump || !seen_fm || !seen_fr || !seen_fn;
     for (unsigned i = 0; i < CONFIG_COUNT; i++) incomplete |= !seen[i];
     if (!f || incomplete || old_format) write_config();
     for (unsigned i = 0; i < CONFIG_COUNT; i++) fprintf(stderr, "[config] %s=%s\n", config[i].key, config[i].value ? "true" : "false");
@@ -264,6 +273,8 @@ static void load_config(void) {
     fprintf(stderr, "[config] focus_regen_multiplier=%g focus_regen_per_second=%g\n", focus_mult, focus_rate);
     if (focus_mult > 1.0) { char n[32]; snprintf(n, sizeof n, "%g", focus_mult); setenv("SENRAN_FOCUS_MULT", n, 1); } else unsetenv("SENRAN_FOCUS_MULT");
     if (focus_rate > 0.0) { char n[32]; snprintf(n, sizeof n, "%g", focus_rate); setenv("SENRAN_FOCUS_RATE", n, 1); } else unsetenv("SENRAN_FOCUS_RATE");
+    fprintf(stderr, "[config] focus_regen_no_delay=%s\n", focus_nodelay ? "true" : "false");
+    if (focus_nodelay) setenv("SENRAN_FOCUS_NODELAY", "1", 1); else unsetenv("SENRAN_FOCUS_NODELAY");
     fprintf(stderr, "[config] cheat_dump=%s\n", cheat_dump ? "true" : "false");
     if (cheat_dump) setenv("SENRAN_CHEATDUMP", "1", 1);
     else unsetenv("SENRAN_CHEATDUMP");
