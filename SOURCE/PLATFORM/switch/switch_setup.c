@@ -91,7 +91,7 @@ static void write_config(void) {
         for (unsigned i = 0; i < CONFIG_COUNT; i++)
             if (config[i].group == group) fprintf(f, "# %s\n%s=%s\n", config[i].note, config[i].key, config[i].value ? "true" : "false");
     }
-    fprintf(f, "\n# ===== CHEAT (cadangkan folder savedata dulu) =====\n");
+    fprintf(f, "\n# ===== CHEAT =====\n");
     fprintf(f, "# false = mati, atau angka 0 sampai 9999999 = zeni diisi sebesar itu tiap save dimuat\n");
     if (unlimited_money < 0) fprintf(f, "unlimited_money=false\n");
     else fprintf(f, "unlimited_money=%ld\n", unlimited_money);

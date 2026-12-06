@@ -23,10 +23,13 @@ static int is_play_save(const char *path) {
     return !strcmp(tail, "user.bin") || !strcmp(tail, "btle.bin") || !strcmp(tail, "chkp.bin") || !strcmp(tail, "safe.bin");
 }
 
-static int write_file(const char *path, const uint8_t *data, size_t size) {
-    FILE *f = fopen(path, "wb");
+/* tulis di tempat (tanpa mengosongkan berkas dulu), jadi tulisan yang terputus tidak menghapus isi save */
+static int patch_file(const char *path, const uint8_t *data) {
+    FILE *f = fopen(path, "r+b");
     if (!f) return 0;
-    const int ok = fwrite(data, 1, size, f) == size;
+    const uint32_t at[3] = { money_at[0], money_at[1], SAVE_SIZE - 4 };
+    int ok = 1;
+    for (int k = 0; k < 3; k++) ok &= !fseek(f, (long)at[k], SEEK_SET) && fwrite(data + at[k], 1, 4, f) == 4;
     return !fclose(f) && ok;
 }
 
@@ -51,21 +54,14 @@ void hle_cheat_on_read(const char *path) {
     }
     const uint32_t before = get32(data + money_at[0]);
     if (before != money) {
-        char backup[1100];
-        snprintf(backup, sizeof backup, "%s.sebelum-cheat", path);
-        if (stat(backup, &st) && !write_file(backup, data, SAVE_SIZE)) {   /* cadangan sekali saja */
-            fprintf(stderr, "[cheat] cadangan %s gagal dibuat, zeni tidak diubah\n", backup);
-            remove(backup);
-        } else {
-            for (int k = 0; k < 2; k++) {
-                for (int i = 0; i < 4; i++) sum -= data[money_at[k] + i];
-                put32(data + money_at[k], money);
-                for (int i = 0; i < 4; i++) sum += data[money_at[k] + i];
-            }
-            put32(data + SAVE_SIZE - 4, sum);
-            const int ok = write_file(path, data, SAVE_SIZE);
-            fprintf(stderr, "[cheat] zeni %u -> %u di %s%s\n", before, money, path, ok ? "" : " (GAGAL ditulis)");
+        for (int k = 0; k < 2; k++) {
+            for (int i = 0; i < 4; i++) sum -= data[money_at[k] + i];
+            put32(data + money_at[k], money);
+            for (int i = 0; i < 4; i++) sum += data[money_at[k] + i];
         }
+        put32(data + SAVE_SIZE - 4, sum);
+        const int ok = patch_file(path, data);
+        fprintf(stderr, "[cheat] zeni %u -> %u di %s%s\n", before, money, path, ok ? "" : " (GAGAL ditulis)");
     }
     free(data);
 }
