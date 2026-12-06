@@ -31,8 +31,6 @@ static const char *const group_title[GROUP_COUNT] = { "DISPLAY", "PERFORMANCE", 
 /* urutan tabel = urutan di berkas; entri satu kelompok harus berurutan */
 static struct { const char *key; int value, group; const char *note; } config[] = {
     { "fps_counter", 1, DISPLAY, "true = tampilkan FPS di kiri atas (angka hijau, kotak hitam)" },
-    { "aim_fix", 1, DISPLAY, "bidikan senapan selalu terlihat (digambar tanpa uji kedalaman); matikan bila ada penanda HUD yang tampil menembus tembok" },
-    { "shadow_edge_fix", 1, DISPLAY, "percobaan: cegah garis bayangan memanjang dari tepi peta bayangan; false = perilaku lama" },
     { "surface_sync", 0, DISPLAY, "true = salin hasil render ke memori game; hanya untuk resolution bulat" },
     { "zcull", 1, PERFORMANCE, "Vulkan: ZCULL (penolakan depth awal di GPU); false = kembali ke clear depth lewat transfer" },
     { "parallel", 1, PERFORMANCE, "game boleh mendahului renderer satu scene (tumpang tindih CPU dan GPU); matikan bila tampilan salah" },
@@ -72,7 +70,9 @@ static int cheat_dump = 0;    /* config.ini cheat_dump=true|false (dump memori u
 static int memory_scan = 0;   /* config.ini memory_scan=true|false (alat pencari nilai, diagnostik) */
 static int max_mitama_skill = 0;   /* config.ini max_mitama_skill=true|false */
 
+/* perbaikan tampilan yang selalu aktif dan tidak ada di config.ini */
 int switch_config(const char *key) {
+    if (!strcmp(key, "aim_fix") || !strcmp(key, "shadow_edge_fix")) return 1;
     for (unsigned i = 0; i < CONFIG_COUNT; i++)
         if (!strcmp(config[i].key, key)) return config[i].value;
     return 0;
@@ -129,7 +129,7 @@ static void write_config(void) {
 
 static void load_config(void) {
     unsigned char seen[CONFIG_COUNT] = { 0 };
-    int seen_resolution = 0, seen_money = 0, seen_material = 0, seen_unlock = 0, seen_mitama = 0, seen_mskill = 0, seen_scan = 0, seen_dump = 0, seen_fm = 0, seen_fr = 0, seen_fn = 0, old_format = 0, seen_trigger[2] = { 0, 0 };
+    int seen_resolution = 0, seen_money = 0, seen_material = 0, seen_unlock = 0, seen_mitama = 0, seen_mskill = 0, seen_scan = 0, seen_dump = 0, seen_fm = 0, seen_fr = 0, seen_fn = 0, obsolete = 0, old_format = 0, seen_trigger[2] = { 0, 0 };
     FILE *f = fopen(BASE "/config.ini", "r");
     if (f) {
         char line[128], key[64], text[16];
@@ -227,6 +227,7 @@ static void load_config(void) {
                 resolution = (int)(v * 4.0f + 0.5f) / 4.0f;
                 continue;
             }
+            if (!strcmp(key, "aim_fix") || !strcmp(key, "shadow_edge_fix")) { obsolete = 1; continue; }   /* sudah tidak bisa diatur: berkas ditulis ulang tanpa baris ini */
             for (unsigned i = 0; i < CONFIG_COUNT; i++) {
                 if (strcmp(config[i].key, key)) continue;
                 const int value = parse_bool(text);
@@ -242,7 +243,7 @@ static void load_config(void) {
        Berkas yang sempat memakai l3= sudah berisi zl=demon. */
     if (f && (old_controls || !seen_r3) && (trigger_button[0] == 0 || trigger_button[0] == 7)) trigger_button[0] = 8;
     old_format |= old_controls;
-    int incomplete = !seen_resolution || !seen_trigger[0] || !seen_trigger[1] || !seen_r3 || !seen_money || !seen_material || !seen_unlock || !seen_mitama || !seen_mskill || !seen_scan || !seen_dump || !seen_fm || !seen_fr || !seen_fn;
+    int incomplete = !seen_resolution || !seen_trigger[0] || !seen_trigger[1] || !seen_r3 || !seen_money || !seen_material || !seen_unlock || !seen_mitama || !seen_mskill || !seen_scan || !seen_dump || !seen_fm || !seen_fr || !seen_fn || obsolete;
     for (unsigned i = 0; i < CONFIG_COUNT; i++) incomplete |= !seen[i];
     if (!f || incomplete || old_format) write_config();
     for (unsigned i = 0; i < CONFIG_COUNT; i++) fprintf(stderr, "[config] %s=%s\n", config[i].key, config[i].value ? "true" : "false");
