@@ -25,6 +25,7 @@
 #include <renderer/functions.h>
 #include <shader/spirv_recompiler.h>
 
+#include <algorithm>
 #include <util/log.h>
 #ifdef SENRAN_PORT
 #include <senran_perf.h>
@@ -373,7 +374,7 @@ struct Agg { uint32_t w, h; uint64_t ns, passes, draws; };
 static Slot slots[MAX_FRAMES_RENDERING];
 static Agg agg[24];
 static unsigned agg_n = 0;
-static uint64_t frames = 0, total_ns = 0, total_passes = 0;
+static uint64_t frames = 0, total_ns = 0, total_passes = 0, total_span_ns = 0;
 static int supported = -1;
 static double period = 1.0;
 
@@ -427,6 +428,19 @@ static void collect(VKState &state) {
     const auto res = state.device.getQueryPoolResults(s.pool, 0, s.used * 2, sizeof(ts), ts, 8,
         vk::QueryResultFlagBits::e64);
     if (res == vk::Result::eSuccess) {
+        // rentang GPU satu frame: dari awal pass pertama sampai akhir pass terakhir (selisihnya dengan jumlah pass = barrier, clear, transfer, jeda)
+        uint64_t first = ~0ull, last = 0;
+        for (uint32_t i = 0; i < s.used; i++) {
+            if (ts[i * 2 + 1] < ts[i * 2])
+                continue;
+            first = std::min(first, ts[i * 2]);
+            last = std::max(last, ts[i * 2 + 1]);
+        }
+        if (last > first) {
+            const uint64_t span = static_cast<uint64_t>(double(last - first) * period);
+            if (span < 1000000000ull)
+                total_span_ns += span;
+        }
         for (uint32_t i = 0; i < s.used; i++) {
             if (ts[i * 2 + 1] < ts[i * 2])
                 continue;
@@ -450,8 +464,9 @@ static void collect(VKState &state) {
     s.used = 0;
     if (frames >= 600) {
         char line[900];
-        int n = std::snprintf(line, sizeof line, "[gpu] %llu frame: render pass/frame=%.1f GPU ms/frame=%.1f | per ukuran target (ms/frame, pass/frame, draw/frame):",
-            (unsigned long long)frames, double(total_passes) / frames, double(total_ns) / 1e6 / frames);
+        int n = std::snprintf(line, sizeof line, "[gpu] %llu frame: render pass/frame=%.1f GPU ms/frame=%.1f rentang-GPU ms/frame=%.1f (di luar pass %.1f) | per ukuran target (ms/frame, pass/frame, draw/frame):",
+            (unsigned long long)frames, double(total_passes) / frames, double(total_ns) / 1e6 / frames, double(total_span_ns) / 1e6 / frames,
+            double(total_span_ns > total_ns ? total_span_ns - total_ns : 0) / 1e6 / frames);
         for (int top = 0; top < 6 && n < 800; top++) {
             unsigned best = agg_n;
             for (unsigned k = 0; k < agg_n; k++)
@@ -463,7 +478,7 @@ static void collect(VKState &state) {
         }
         std::snprintf(line + n, sizeof line - n, "\n");
         std::fputs(line, stderr);
-        agg_n = 0; frames = 0; total_ns = 0; total_passes = 0;
+        agg_n = 0; frames = 0; total_ns = 0; total_passes = 0; total_span_ns = 0;
     }
 }
 } // namespace senran_gpuprof
