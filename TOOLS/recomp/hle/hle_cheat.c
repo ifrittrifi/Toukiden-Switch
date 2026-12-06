@@ -44,6 +44,20 @@ static unsigned unlock_mitama(uint8_t *data) {
     return added;
 }
 
+/* max_mitama_skill: pada catatan Mitama yang dimiliki, byte 0 (tingkat, 1-3) dan byte 1-8 (level skill, 0-3) dinaikkan
+   ke 3. Skill yang masih 0 dibiarkan 0 karena belum pasti ada tidaknya skill di slot itu. */
+static unsigned max_mitama_skill(uint8_t *data) {
+    unsigned changed = 0;
+    for (unsigned k = 0; k < MITAMA_COUNT; k++) {
+        uint8_t *record = data + MITAMA_AT + k * MITAMA_SIZE;
+        if (!record[0] || !record[9]) continue;
+        unsigned before = changed;
+        for (unsigned j = 0; j < 9; j++)
+            if (record[j] && record[j] < 3) { record[j] = 3; changed = before + 1; }
+    }
+    return changed;
+}
+
 /* tulis di tempat (tanpa mengosongkan berkas dulu), jadi tulisan yang terputus tidak menghapus isi save */
 static int patch_file(const char *path, const uint8_t *data) {
     FILE *f = fopen(path, "r+b");
@@ -65,7 +79,9 @@ void hle_cheat_on_read(const char *path) {
     const char *mitama_setting = getenv("SENRAN_CHEAT_MITAMA");
     const int want_money = money_setting && *money_setting;
     const int want_mitama = mitama_setting && *mitama_setting == '1';
-    if ((!want_money && !want_mitama) || !is_play_save(path)) return;
+    const char *skill_setting = getenv("SENRAN_CHEAT_MITAMASKILL");
+    const int want_skill = skill_setting && *skill_setting == '1';
+    if ((!want_money && !want_mitama && !want_skill) || !is_play_save(path)) return;
     struct stat st;
     if (stat(path, &st) || st.st_size != SAVE_SIZE) return;
     uint8_t *data = malloc(SAVE_SIZE);
@@ -82,12 +98,14 @@ void hle_cheat_on_read(const char *path) {
     const uint32_t before = get32(data + money_at[0]);
     const uint32_t money = want_money ? (uint32_t)strtoul(money_setting, NULL, 10) : before;
     const unsigned mitama = want_mitama ? unlock_mitama(data) : 0;
-    if (money != before || mitama) {
+    const unsigned skill = want_skill ? max_mitama_skill(data) : 0;
+    if (money != before || mitama || skill) {
         for (int k = 0; k < 2; k++) put32(data + money_at[k], money);
         put32(data + SAVE_SIZE - 4, byte_sum(data));
         const char *result = patch_file(path, data) ? "" : " (GAGAL ditulis)";
         if (money != before) fprintf(stderr, "[cheat] zeni %u -> %u di %s%s\n", before, money, path, result);
         if (mitama) fprintf(stderr, "[cheat] %u Mitama dibuka di %s%s\n", mitama, path, result);
+        if (skill) fprintf(stderr, "[cheat] skill %u Mitama dimaksimalkan di %s%s\n", skill, path, result);
     }
     free(data);
 }
