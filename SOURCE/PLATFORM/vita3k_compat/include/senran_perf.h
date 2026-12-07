@@ -17,8 +17,8 @@ extern "C" void switch_report_threads(uint64_t window_ns);   // beban CPU per th
 
 namespace senran_perf {
 
-enum Wait { WAIT_SLOT, WAIT_RING, WAIT_FRAME, WAIT_SURFACE, WAIT_TEXTURE, WAIT_KINDS };
-inline const char *const wait_name[WAIT_KINDS] = { "slot-layar", "ring", "frame", "surface", "tekstur" };
+enum Wait { WAIT_SLOT, WAIT_RING, WAIT_FRAME, WAIT_SURFACE, WAIT_TEXTURE, WAIT_ACQUIRE, WAIT_KINDS };
+inline const char *const wait_name[WAIT_KINDS] = { "slot-layar", "ring", "frame", "surface", "tekstur", "acquire-layar" };
 
 enum { CMD_KINDS = 7 };
 inline const char *const cmd_name[CMD_KINDS] = { "draw", "state", "context", "sync-surface", "tunggu-sync", "transfer", "lain" };

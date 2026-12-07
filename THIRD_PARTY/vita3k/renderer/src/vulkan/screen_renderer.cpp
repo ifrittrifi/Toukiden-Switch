@@ -248,7 +248,7 @@ void ScreenRenderer::create_swapchain() {
     if (extent.width == 0 || extent.height == 0)
         return;
 
-    swapchain_size = surface_capabilities.minImageCount + 1;
+    swapchain_size = surface_capabilities.minImageCount + 2;
     if (surface_capabilities.maxImageCount != 0)
         swapchain_size = std::min(swapchain_size, surface_capabilities.maxImageCount);
 
@@ -290,6 +290,7 @@ void ScreenRenderer::create_swapchain() {
     // Get Swapchain Images
     swapchain_images = state.device.getSwapchainImagesKHR(swapchain);
     swapchain_size = swapchain_images.size();
+    LOG_INFO("Swapchain: {} image (minta {})", swapchain_size, surface_capabilities.minImageCount + 2);
 
     // Get Image views
     swapchain_views.resize(swapchain_size);
@@ -429,9 +430,11 @@ bool ScreenRenderer::acquire_swapchain_image() {
         return false;
     }
 
-    if (swapchain)
+    if (swapchain) {
+        SENRAN_WAIT(WAIT_ACQUIRE);
         acquire_result = state.device.acquireNextImageKHR(swapchain,
             next_image_timeout, image_acquired_semaphores[current_frame], vk::Fence(), &swapchain_image_idx);
+    }
 
     const bool has_acquired_image = acquire_result == vk::Result::eSuccess || acquire_result == vk::Result::eSuboptimalKHR;
     if (!has_acquired_image) {
