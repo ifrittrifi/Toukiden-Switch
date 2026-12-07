@@ -588,7 +588,12 @@ void ScreenRenderer::swap_window() {
 
     vk::Result result;
     {
-        std::lock_guard<std::mutex> lock(state.queue_mutex);
+        std::unique_lock<std::mutex> lock(state.queue_mutex, std::defer_lock);
+        {
+            SENRAN_WAIT(WAIT_QLOCK);
+            lock.lock();
+        }
+        SENRAN_WAIT(WAIT_PRESENT);
         state.general_queue.submit(submit_info, fences[swapchain_image_idx]);
         result = state.general_queue.presentKHR(&present_info);
     }
