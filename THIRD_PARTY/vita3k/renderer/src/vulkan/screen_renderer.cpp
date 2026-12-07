@@ -25,6 +25,7 @@
 #include <senran_perf.h>
 #endif
 
+#include <algorithm>
 #include <cstdint>
 #include <exception>
 
@@ -219,6 +220,10 @@ bool ScreenRenderer::setup() {
             present_mode = mode;
         }
     }
+#ifdef SENRAN_PORT
+    if (switch_config("present_immediate") && std::ranges::find(present_modes, vk::PresentModeKHR::eImmediate) != present_modes.end())
+        present_mode = vk::PresentModeKHR::eImmediate;
+#endif
     LOG_INFO("Present mode: {}", vk::to_string(present_mode));
 
     create_render_pass();

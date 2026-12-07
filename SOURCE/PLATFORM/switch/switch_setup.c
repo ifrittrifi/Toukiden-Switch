@@ -37,6 +37,7 @@ static struct { const char *key; int value, group; const char *note; } config[] 
     { "scene_stream", 1, PERFORMANCE, "kirim scene ke renderer bertahap tiap 96 draw (renderer mulai lebih awal); matikan bila tampilan salah" },
     { "async_pipeline", 1, PERFORMANCE, "Vulkan: kompilasi pipeline di latar (tanpa tersendat; objek baru bisa telat tampil beberapa frame)" },
     { "hash_hemat", 1, PERFORMANCE, "tekstur besar yang tidak berubah diperiksa tiap 4 frame saja; matikan bila ada tekstur yang salah tampil" },
+    { "present_immediate", 0, PERFORMANCE, "Vulkan: true = tampilkan frame tanpa menunggu vblank (swap interval 0); bisa tearing, bisa melampaui 30 fps" },
     { "perf_report", 1, PERFORMANCE, "Vulkan: log [perf] tiap 600 frame (fps, draw, tunggu fence) + catat lonjakan > 70 ms" },
     { "profil_pc", 0, DIAGNOSTICS, "sampel PC tiap 2 ms ([prof]); memperlambat game, hanya untuk analisis performa" },
     { "log_io", 0, DIAGNOSTICS, "catat pembukaan file (memperlambat loading)" },
