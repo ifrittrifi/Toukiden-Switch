@@ -494,24 +494,31 @@ void hlen_sceKernelGetThreadId(CPU *c) { c->r[0] = uid_of(tls_tid ? tls_tid : ma
 uint64_t hle_delay_ns, hle_delay_calls;
 /* per pemanggil (thread + alamat kembali): siapa yang paling banyak menunggu lewat DelayThread */
 #define DELAY_TAB 48
-static struct { int tid; uint32_t lr; uint64_t ns, n; } delay_tab[DELAY_TAB];
+static struct { int tid; uint32_t lr, ch[3]; uint64_t ns, n; } delay_tab[DELAY_TAB];
 static pthread_mutex_t delay_mtx = PTHREAD_MUTEX_INITIALIZER;
-static void delay_note(int tid, uint32_t lr, uint64_t ns) {
+static void delay_note(int tid, uint32_t lr, uint32_t sp, uint64_t ns) {
+    /* rantai pemanggil perkiraan: tiga nilai di tumpukan yang tampak seperti alamat kembali Thumb di kode eboot */
+    uint32_t ch[3] = { 0, 0, 0 };
+    int nc = 0;
+    for (int w = 0; w < 48 && nc < 3; w++) {
+        uint32_t v = LD32(sp + 4u * (uint32_t)w);
+        if ((v & 1) && v >= 0x81000000u && v < 0x81800000u) ch[nc++] = v;
+    }
     pthread_mutex_lock(&delay_mtx);
     int i = 0;
-    while (i < DELAY_TAB && delay_tab[i].n && !(delay_tab[i].tid == tid && delay_tab[i].lr == lr)) i++;
-    if (i < DELAY_TAB) { delay_tab[i].tid = tid; delay_tab[i].lr = lr; delay_tab[i].ns += ns; delay_tab[i].n++; }
+    while (i < DELAY_TAB && delay_tab[i].n && !(delay_tab[i].tid == tid && delay_tab[i].lr == lr && delay_tab[i].ch[0] == ch[0] && delay_tab[i].ch[1] == ch[1])) i++;
+    if (i < DELAY_TAB) { delay_tab[i].tid = tid; delay_tab[i].lr = lr; memcpy(delay_tab[i].ch, ch, sizeof ch); delay_tab[i].ns += ns; delay_tab[i].n++; }
     pthread_mutex_unlock(&delay_mtx);
 }
 /* tulis lima pemanggil terbesar ke stderr lalu kosongkan; frames = jumlah frame pada jendela */
 void hle_delay_report(double frames) {
     pthread_mutex_lock(&delay_mtx);
-    for (int k = 0; k < 6; k++) {
+    for (int k = 0; k < 10; k++) {
         int b = -1;
         for (int i = 0; i < DELAY_TAB; i++) if (delay_tab[i].n && (b < 0 || delay_tab[i].ns > delay_tab[b].ns)) b = i;
         if (b < 0) break;
-        fprintf(stderr, "[game]   thread '%s' dari 0x%08X: %.1f ms/frame (%.1f kali/frame)\n", kobj[delay_tab[b].tid].name, delay_tab[b].lr,
-                delay_tab[b].ns / 1e6 / frames, delay_tab[b].n / frames);
+        fprintf(stderr, "[game]   thread '%s' dari 0x%08X <- 0x%08X <- 0x%08X <- 0x%08X: %.1f ms/frame (%.1f kali/frame)\n", kobj[delay_tab[b].tid].name, delay_tab[b].lr,
+                delay_tab[b].ch[0], delay_tab[b].ch[1], delay_tab[b].ch[2], delay_tab[b].ns / 1e6 / frames, delay_tab[b].n / frames);
         delay_tab[b].n = 0; delay_tab[b].ns = 0;
     }
     memset(delay_tab, 0, sizeof delay_tab);
@@ -524,7 +531,7 @@ static void delay_thread(CPU *c) {
     clock_gettime(CLOCK_MONOTONIC, &t1);
     __atomic_fetch_add(&hle_delay_ns, (uint64_t)((t1.tv_sec - t0.tv_sec) * 1000000000LL + (t1.tv_nsec - t0.tv_nsec)), __ATOMIC_RELAXED);
     __atomic_fetch_add(&hle_delay_calls, 1, __ATOMIC_RELAXED);
-    delay_note(tls_tid, c->r[14], (uint64_t)((t1.tv_sec - t0.tv_sec) * 1000000000LL + (t1.tv_nsec - t0.tv_nsec)));
+    delay_note(tls_tid, c->r[14], c->r[13], (uint64_t)((t1.tv_sec - t0.tv_sec) * 1000000000LL + (t1.tv_nsec - t0.tv_nsec)));
     c->r[0] = 0;
 }
 void hlen_sceKernelDelayThread(CPU *c) { delay_thread(c); }      /* sceKernelDelayThread(us) */
