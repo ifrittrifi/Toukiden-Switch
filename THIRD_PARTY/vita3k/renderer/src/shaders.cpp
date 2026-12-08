@@ -180,7 +180,10 @@ static shader::GeneratedShader load_shader_generic(shader::Target target, const 
     };
 
     const auto shader_path = get_shader_path(shader_type_str);
-    if (shader_cache) {
+    // port: untuk Vulkan berkas .spv di disk SELALU dicoba dibaca. Semula hanya bila hash shader tercatat di indeks
+    // (hashs-vk.dat), padahal indeks itu jarang sempat tersimpan sehingga shader yang sudah ada di disk dibuat ulang tiap sesi.
+    // Nama berkas memuat versi penerjemah dan hash program, jadi berkas lama yang tidak cocok tidak pernah terpakai.
+    if (shader_cache || target != shader::Target::GLSLOpenGL) {
         if (target == shader::Target::GLSLOpenGL) {
             std::string source = load_shader_generic<std::string>(shader_path);
             if (!source.empty()) {
