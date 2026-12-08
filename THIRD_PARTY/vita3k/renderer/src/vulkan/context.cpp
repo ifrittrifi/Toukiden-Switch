@@ -243,6 +243,13 @@ void set_context(VKContext &context, MemState &mem, VKRenderTarget *rt, const Fe
     context.ignore_macroblock = false;
 }
 
+#ifdef SENRAN_PORT
+namespace senran_gpuprof {
+static void scene_begin(VKContext &c, VKState &state);
+static void scene_end(VKContext &c, VKState &state);
+} // namespace senran_gpuprof
+#endif
+
 void VKContext::start_recording(bool first_in_scene) {
     if (is_recording) {
         LOG_ERROR("Attempt to start recording while already recording");
@@ -298,6 +305,9 @@ void VKContext::start_recording(bool first_in_scene) {
     };
     render_cmd.begin(begin_info);
     prerender_cmd.begin(begin_info);
+#ifdef SENRAN_PORT
+    senran_gpuprof::scene_begin(*this, state);
+#endif
 
     is_recording = true;
 
@@ -369,12 +379,15 @@ struct Slot {
     uint32_t used = 0;
     bool open = false;
     uint32_t w[MAXP], h[MAXP], draws[MAXP];
+    uint32_t scenes = 0;       // scene yang sudah mulai/selesai dicatat (pasangan timestamp di 2*MAXP + 2*i)
+    bool scene_open = false;
 };
+constexpr uint32_t MAXS = 16;
 struct Agg { uint32_t w, h; uint64_t ns, passes, draws; };
 static Slot slots[MAX_FRAMES_RENDERING];
 static Agg agg[24];
 static unsigned agg_n = 0;
-static uint64_t frames = 0, total_ns = 0, total_passes = 0, total_span_ns = 0;
+static uint64_t frames = 0, total_ns = 0, total_passes = 0, total_span_ns = 0, total_frame_ns = 0, total_scene_ns = 0, total_scenes = 0;
 static int supported = -1;
 static double period = 1.0;
 
@@ -388,18 +401,41 @@ static bool check(VKState &state) {
     return supported > 0;
 }
 
+static void scene_begin(VKContext &c, VKState &state) {
+    if (!check(state))
+        return;
+    Slot &s = slots[state.current_frame_idx];
+    if (s.scene_open)
+        return;
+    if (!s.pool) {
+        const vk::QueryPoolCreateInfo info{ .queryType = vk::QueryType::eTimestamp, .queryCount = 2 * MAXP + 2 * MAXS };
+        s.pool = state.device.createQueryPool(info);
+    }
+    if (s.scenes >= MAXS)
+        return;
+    if (s.scenes == 0)
+        c.prerender_cmd.resetQueryPool(s.pool, 0, 2 * MAXP + 2 * MAXS);
+    c.prerender_cmd.writeTimestamp(vk::PipelineStageFlagBits::eTopOfPipe, s.pool, 2 * MAXP + 2 * s.scenes);
+    s.scene_open = true;
+}
+
+static void scene_end(VKContext &c, VKState &state) {
+    Slot &s = slots[state.current_frame_idx];
+    if (!s.scene_open)
+        return;
+    c.render_cmd.writeTimestamp(vk::PipelineStageFlagBits::eBottomOfPipe, s.pool, 2 * MAXP + 2 * s.scenes + 1);
+    s.scenes++;
+    s.scene_open = false;
+}
+
 static void pass_begin(VKContext &c, VKState &state, uint32_t w, uint32_t h) {
     if (!check(state))
         return;
     Slot &s = slots[state.current_frame_idx];
     if (s.open || s.used >= MAXP)
         return;
-    if (!s.pool) {
-        const vk::QueryPoolCreateInfo info{ .queryType = vk::QueryType::eTimestamp, .queryCount = 2 * MAXP };
-        s.pool = state.device.createQueryPool(info);
-    }
-    if (s.used == 0)
-        c.prerender_cmd.resetQueryPool(s.pool, 0, 2 * MAXP);
+    if (!s.pool || !s.scene_open)
+        return;
     c.render_cmd.writeTimestamp(vk::PipelineStageFlagBits::eTopOfPipe, s.pool, s.used * 2);
     s.w[s.used] = w;
     s.h[s.used] = h;
@@ -422,12 +458,31 @@ static void collect(VKState &state) {
     if (supported <= 0)
         return;
     Slot &s = slots[state.current_frame_idx];
-    if (s.used == 0 || !s.pool)
+    if (s.scenes == 0 || s.scene_open || !s.pool) {
+        s.used = 0; s.scenes = 0; s.scene_open = false;
         return;
-    uint64_t ts[2 * MAXP];
-    const auto res = state.device.getQueryPoolResults(s.pool, 0, s.used * 2, sizeof(ts), ts, 8,
-        vk::QueryResultFlagBits::e64);
+    }
+    uint64_t ts[2 * MAXP], ts2[2 * MAXS];
+    const auto res0 = s.used ? state.device.getQueryPoolResults(s.pool, 0, s.used * 2, sizeof(ts), ts, 8, vk::QueryResultFlagBits::e64)
+                             : vk::Result::eSuccess;
+    const auto res2 = state.device.getQueryPoolResults(s.pool, 2 * MAXP, s.scenes * 2, sizeof(ts2), ts2, 8, vk::QueryResultFlagBits::e64);
+    const auto res = (res0 == vk::Result::eSuccess && res2 == vk::Result::eSuccess) ? vk::Result::eSuccess : vk::Result::eNotReady;
     if (res == vk::Result::eSuccess) {
+        // seluruh pekerjaan GPU scene (prerender: unggahan/barrier, pass, sampai akhir scene): dari awal scene pertama sampai akhir scene terakhir
+        uint64_t f0 = ~0ull, f1 = 0, busy = 0;
+        for (uint32_t i = 0; i < s.scenes; i++) {
+            const uint64_t b = ts2[2 * i], e = ts2[2 * i + 1];
+            if (e < b)
+                continue;
+            f0 = std::min(f0, b);
+            f1 = std::max(f1, e);
+            busy += static_cast<uint64_t>(double(e - b) * period);
+        }
+        if (f1 > f0 && static_cast<uint64_t>(double(f1 - f0) * period) < 1000000000ull) {
+            total_frame_ns += static_cast<uint64_t>(double(f1 - f0) * period);
+            total_scene_ns += busy;
+            total_scenes += s.scenes;
+        }
         // rentang GPU satu frame: dari awal pass pertama sampai akhir pass terakhir (selisihnya dengan jumlah pass = barrier, clear, transfer, jeda)
         uint64_t first = ~0ull, last = 0;
         for (uint32_t i = 0; i < s.used; i++) {
@@ -462,6 +517,7 @@ static void collect(VKState &state) {
         frames++;
     }
     s.used = 0;
+    s.scenes = 0;
     if (frames >= 600) {
         char line[900];
         int n = std::snprintf(line, sizeof line, "[gpu] %llu frame: render pass/frame=%.1f GPU ms/frame=%.1f rentang-GPU ms/frame=%.1f (di luar pass %.1f) | per ukuran target (ms/frame, pass/frame, draw/frame):",
@@ -476,9 +532,11 @@ static void collect(VKState &state) {
                 double(agg[best].ns) / 1e6 / frames, double(agg[best].passes) / frames, double(agg[best].draws) / frames);
             agg[best].ns = 0;
         }
+        n += std::snprintf(line + n, sizeof line - n, " | scene: %.1f/frame, awal-scene-pertama..akhir-scene-terakhir=%.1f ms/frame, jumlah-scene=%.1f ms/frame",
+            double(total_scenes) / frames, double(total_frame_ns) / 1e6 / frames, double(total_scene_ns) / 1e6 / frames);
         std::snprintf(line + n, sizeof line - n, "\n");
         std::fputs(line, stderr);
-        agg_n = 0; frames = 0; total_ns = 0; total_passes = 0; total_span_ns = 0;
+        agg_n = 0; frames = 0; total_ns = 0; total_passes = 0; total_span_ns = 0; total_frame_ns = 0; total_scene_ns = 0; total_scenes = 0;
     }
 }
 } // namespace senran_gpuprof
@@ -760,6 +818,9 @@ void VKContext::stop_recording(const SceGxmNotification &notif1, const SceGxmNot
     if (state.features.enable_memory_mapping && !state.disable_surface_sync && submit)
         surface_info = state.surface_cache.perform_surface_sync();
 
+#ifdef SENRAN_PORT
+    senran_gpuprof::scene_end(*this, state);
+#endif
     prerender_cmd.end();
     render_cmd.end();
 
