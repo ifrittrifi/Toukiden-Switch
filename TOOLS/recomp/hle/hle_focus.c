@@ -4,7 +4,7 @@
    Tiap panggilan tick: bila Focus turun (dipakai), tidak diubah; bila naik (regen bawaan) ditambah (pengali-1) * kenaikan;
    no_delay: regen mengikuti kurva bawaan tanpa jeda. Nilai dibatasi ke [0, maks].
    Objek dicari lewat vtable di heap, dicek ulang kalau vtable atau nilainya tidak masuk akal.
-   config.ini: focus_regen_multiplier (0.0-10.0; 0 = mati, 1.0 = bawaan). */
+   config.ini: focus_regen_multiplier (0.0-10.0; 0 = tanpa regen, 1.0 = bawaan). */
 #include "recomp_funcs.h"
 #include "hle_util.h"
 #include "guest_heap.h"
@@ -59,7 +59,7 @@ static int valid(uint32_t o, float *cur, float *max) {
 void hle_focus_tick(void) {
     if (f_mult < -0.5f) {
         const char *m = getenv("SENRAN_FOCUS_MULT");
-        f_mult = m ? (float)atof(m) : 0.0f; f_nodelay = getenv("SENRAN_FOCUS_NODELAY") != NULL;
+        f_mult = m ? (float)atof(m) : 1.0f; f_nodelay = getenv("SENRAN_FOCUS_NODELAY") != NULL;
     }
     struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
     uint64_t us = (uint64_t)ts.tv_sec * 1000000u + ts.tv_nsec / 1000;
@@ -88,10 +88,10 @@ void hle_focus_tick(void) {
         if (delta < -0.01f || cur >= max) regen_t = 0.0f;   /* dipakai atau penuh: kurva regen mulai dari awal */
         else if (f_nodelay && delta <= 15.0f) {
             /* tanpa jeda: tiap frame tidak terpakai langsung ditambah sesuai kurva regen bawaan (x pengali bila ada); tambahan bawaan game ditimpa */
-            const float target = prev + curve_at(regen_t) * (f_mult > 0.0f ? f_mult : 1.0f);
+            const float target = prev + curve_at(regen_t) * f_mult;
             add = target - cur;
             regen_t += dt;
-        } else if (delta > 0.0f && f_mult > 0.0f && f_mult != 1.0f) add = (f_mult - 1.0f) * delta;
+        } else if (delta > 0.0f && f_mult != 1.0f) add = (f_mult - 1.0f) * delta;
         if (add != 0.0f) { cur += add; if (cur > max) cur = max; if (cur < 0.0f) cur = 0.0f; stf(obj + OFS_CUR, cur); }
     }
     prev = cur; have_prev = 1;
