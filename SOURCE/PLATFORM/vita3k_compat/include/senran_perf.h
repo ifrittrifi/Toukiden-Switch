@@ -9,6 +9,7 @@
 
 extern "C" int switch_config(const char *key);   // switch_setup.c
 extern "C" uint64_t hle_delay_ns, hle_delay_calls;
+namespace ngs { extern std::atomic<uint64_t> senran_ngs_wait_ns, senran_ngs_wait_calls, senran_ngs_upd_ns, senran_ngs_upd_calls; }
 extern "C" void hle_delay_report(double frames);   // hle_kernel.c: total jeda DelayThread semua thread game
 extern std::atomic<uint64_t> senran_vblank_wait_ns, senran_vblank_wait_calls;   // compat.cpp: menunggu vblank
 #ifdef __SWITCH__
@@ -148,6 +149,14 @@ inline void swap_tick() {
                      double(vb_now[0] - last_vb[0]) / 1e6 / 600.0, double(vb_now[1] - last_vb[1]) / 600.0);
         for (int i = 0; i < 2; i++) { last_delay[i] = delay_now[i]; last_vb[i] = vb_now[i]; }
         hle_delay_report(600.0);
+        {
+            static uint64_t last_ngs[4];
+            const uint64_t n[4] = { ngs::senran_ngs_wait_ns.load(), ngs::senran_ngs_wait_calls.load(), ngs::senran_ngs_upd_ns.load(), ngs::senran_ngs_upd_calls.load() };
+            std::fprintf(stderr, "[ngs] per frame: tunggu-kunci-suara=%.2f ms (%.1f kali) | pembaruan NGS=%.2f ms (%.1f kali)\n",
+                         double(n[0] - last_ngs[0]) / 1e6 / 600.0, double(n[1] - last_ngs[1]) / 600.0,
+                         double(n[2] - last_ngs[2]) / 1e6 / 600.0, double(n[3] - last_ngs[3]) / 600.0);
+            for (int i = 0; i < 4; i++) last_ngs[i] = n[i];
+        }
         static uint64_t last_skipped;
         const uint64_t skipped_now = tex_hash_skipped.load();
         std::fprintf(stderr, "[tekstur] hash dilewati/frame (hash_hemat): %.0f\n", double(skipped_now - last_skipped) / 600.0);

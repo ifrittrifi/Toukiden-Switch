@@ -15,6 +15,8 @@
 // with this program; if not, write to the Free Software Foundation, Inc.,
 // 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
+#include <atomic>
+#include <chrono>
 #include <ngs/scheduler.h>
 #include <ngs/system.h>
 
@@ -130,7 +132,10 @@ bool VoiceScheduler::off(const MemState &mem, Voice *voice) {
     return true;
 }
 
+extern std::atomic<uint64_t> senran_ngs_upd_ns, senran_ngs_upd_calls;
 void VoiceScheduler::update(KernelState &kern, const MemState &mem, const SceUID thread_id) {
+    const auto senran_t0 = std::chrono::steady_clock::now();
+    struct UpdMeter { std::chrono::steady_clock::time_point t0; ~UpdMeter() { senran_ngs_upd_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count(); senran_ngs_upd_calls++; } } senran_upd{ senran_t0 };
     std::unique_lock<std::recursive_mutex> scheduler_lock(mutex);
     is_updating = true;
 

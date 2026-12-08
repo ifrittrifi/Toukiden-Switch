@@ -107,6 +107,20 @@ int32_t VoiceInputManager::receive(const MemState &mem, ngs::Patch *patch, const
     return 0;
 }
 
+#include <atomic>
+#include <chrono>
+// pengukuran (senran_perf.h): waktu game menunggu kunci suara NGS dan lama satu pembaruan NGS
+std::atomic<uint64_t> senran_ngs_wait_ns{ 0 }, senran_ngs_wait_calls{ 0 }, senran_ngs_upd_ns{ 0 }, senran_ngs_upd_calls{ 0 };
+namespace {
+struct NgsWaitMeter {
+    std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+    ~NgsWaitMeter() {
+        senran_ngs_wait_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
+        senran_ngs_wait_calls++;
+    }
+};
+}
+
 ModuleData::ModuleData()
     : callback(0)
     , user_data(0)
@@ -115,6 +129,7 @@ ModuleData::ModuleData()
 }
 
 SceNgsBufferInfo *ModuleData::lock_params(const MemState &mem) {
+    NgsWaitMeter meter;
     const std::lock_guard<std::mutex> guard(*parent->voice_mutex);
 
     // Save a copy of previous set of data
@@ -132,6 +147,7 @@ SceNgsBufferInfo *ModuleData::lock_params(const MemState &mem) {
 }
 
 bool ModuleData::unlock_params(const MemState &mem) {
+    NgsWaitMeter meter;
     const std::lock_guard<std::mutex> guard(*parent->voice_mutex);
 
     parent->rack->modules[index]->on_param_change(mem, *this);
