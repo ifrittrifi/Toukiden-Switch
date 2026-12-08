@@ -37,7 +37,6 @@ static struct { const char *key; int value, group; const char *note; } config[] 
     { "scene_stream", 1, PERFORMANCE, "kirim scene ke renderer bertahap tiap 96 draw (renderer mulai lebih awal); matikan bila tampilan salah" },
     { "async_pipeline", 1, PERFORMANCE, "Vulkan: kompilasi pipeline di latar (tanpa tersendat; objek baru bisa telat tampil beberapa frame)" },
     { "hash_hemat", 1, PERFORMANCE, "tekstur besar yang tidak berubah diperiksa tiap 4 frame saja; matikan bila ada tekstur yang salah tampil" },
-    { "antrean_layar", 1, PERFORMANCE, "tambah slot antrean display (0-4) supaya game tidak berhenti menunggu GPU; 0 = seperti aslinya, matikan bila gambar sobek/salah" },
     { "perf_report", 1, PERFORMANCE, "Vulkan: log [perf] tiap 600 frame (fps, draw, tunggu fence) + catat lonjakan > 70 ms" },
     { "profil_pc", 0, DIAGNOSTICS, "sampel PC tiap 2 ms ([prof]); memperlambat game, hanya untuk analisis performa" },
     { "log_io", 0, DIAGNOSTICS, "catat pembukaan file (memperlambat loading)" },
@@ -135,7 +134,7 @@ static void load_config(void) {
             for (unsigned i = 0; i < sizeof renamed / sizeof renamed[0]; i++)
                 if (!strcmp(key, renamed[i][0])) { strcpy(key, renamed[i][1]); break; }
             /* opsi yang sudah dihapus: berkas ditulis ulang supaya barisnya hilang */
-            if (!strcmp(key, "screen_prediction") || !strcmp(key, "prediksi_layar") || !strcmp(key, "l3") || !strcmp(key, "aim_test") || !strcmp(key, "memory_scan") || !strcmp(key, "cheat_dump") || !strcmp(key, "present_immediate") || !strcmp(key, "frame_poll") || !strcmp(key, "depth24")) { old_format = 1; continue; }
+            if (!strcmp(key, "screen_prediction") || !strcmp(key, "prediksi_layar") || !strcmp(key, "l3") || !strcmp(key, "aim_test") || !strcmp(key, "memory_scan") || !strcmp(key, "cheat_dump") || !strcmp(key, "present_immediate") || !strcmp(key, "frame_poll") || !strcmp(key, "depth24") || !strcmp(key, "antrean_layar")) { old_format = 1; continue; }
             if (!strcmp(key, "unlimited_money")) {
                 char *end = text;
                 const long v = strtol(text, &end, 10);

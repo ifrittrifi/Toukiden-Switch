@@ -3282,13 +3282,6 @@ EXPORT(int, sceGxmInitialize, const SceGxmInitializeParams *params) {
     emuenv.gxm.params = *params;
     // A slot stays occupied until its callback returns, like the firmware
     emuenv.gxm.display_queue.maxPendingCount_ = params->displayQueueMaxPendingCount;
-#if defined(SENRAN_PORT) && defined(__SWITCH__)
-    {   // antrean_layar=N: tambah N slot antrean display supaya thread game tidak berhenti menunggu GPU (0 = seperti game aslinya)
-        const int extra = switch_config("antrean_layar");
-        if (extra > 0) emuenv.gxm.display_queue.maxPendingCount_ += (size_t)(extra > 4 ? 4 : extra);
-        std::fprintf(stderr, "[antrean-layar] maks antrean game=%u, dipakai=%u (antrean_layar=%d)\n", (unsigned)params->displayQueueMaxPendingCount, (unsigned)emuenv.gxm.display_queue.maxPendingCount_, extra);
-    }
-#endif
 
     const ThreadStateRef main_thread = emuenv.kernel.get_thread(thread_id);
     const ThreadStateRef display_queue_thread = emuenv.kernel.create_thread(emuenv.mem, "SceGxmDisplayQueue", emuenv.gxm.params.displayQueueCallback, SCE_KERNEL_HIGHEST_PRIORITY_USER, SCE_KERNEL_THREAD_CPU_AFFINITY_MASK_DEFAULT, SCE_KERNEL_STACK_SIZE_USER_DEFAULT, 0);
