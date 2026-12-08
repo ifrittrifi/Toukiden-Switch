@@ -17,10 +17,10 @@ Contoh nyata: Toukiden 2 (PCSE00940), berbasis SenranEV-Vita.
 4. **Rekompilasi.** `TOOLS/ci/recompile.sh <dump> <kerja> <vita-headers>`: llvm-objdump, armrecomp.py, recomp_link.py. Sesuaikan alamat override setjmp/fiber per game.
 5. **Uji di host dulu.** Jalankan di PC/x86_64 sampai boot; catat fungsi yang belum ada.
 6. **Lengkapi HLE** sesuai log: kernel, IO, display, input, audio, dialog, save data, trofi, DLC.
-7. **Lapisan Switch.** Path SD, title ID, input, audio, crash handler yang menulis debug.log, config.ini.
+7. **Lapisan Switch.** Path SD, title ID, input, audio, crash handler yang menulis Toukiden2-Switch.log, config.ini.
 8. **Build NRO** lewat GitHub Actions: devkitA64 (Docker) + SDK Vulkan dari MesaBO2-Switch. Beri judul dan ikon (JPEG 256x256).
 9. **Pasang.** NRO, folder game, dan ELF di `/switch/<NamaPort>/`. Jalankan lewat title override.
-10. **Siklus perbaikan.** Pengguna mengirim debug.log / crash report -> cari akar masalah -> perbaiki -> build -> uji lagi.
+10. **Siklus perbaikan.** Pengguna mengirim Toukiden2-Switch.log / crash report -> cari akar masalah -> perbaiki -> build -> uji lagi.
 11. **Urutan target:** boot -> logo -> video pembuka -> menu judul -> input nama -> gameplay -> battle -> save/load.
 12. **Gameplay.** Petakan tombol dan layar sentuh, periksa keyboard, save, dan DLC. Sediakan opsi ZL/ZR bila serangan tahan menyulitkan kamera.
 13. **Performa** (setelah bisa dimainkan): ukur dengan perf_report; buang log berulang dan dump diagnostik; profiler hanya saat diminta; turunkan resolusi bila GPU membatasi; cari thread terberat bila CPU membatasi.

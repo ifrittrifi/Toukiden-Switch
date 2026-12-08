@@ -497,7 +497,7 @@ static void prof_report(void) {
 }
 
 /* ---- penjaga macet (selalu hidup, hanya membaca satu penghitung per detik) ----
-   Bila game tidak mengirim frame baru selama STALL_SECONDS, tulis posisi semua thread ke debug.log sebagai [macet]:
+   Bila game tidak mengirim frame baru selama STALL_SECONDS, tulis posisi semua thread ke Toukiden2-Switch.log sebagai [macet]:
    beban CPU selama 1 detik dan rantai pemanggil. Layar yang macet tetapi masih mengirim
    frame (mis. loading tidak selesai) tidak terdeteksi otomatis: tahan L3 + R3 (klik kedua stik) 3 detik.
    Alamat mentah ditulis lebih dulu (relatif terhadap switch_setup), baru nama fungsinya, karena pemuatan symbols.txt bisa ikut macet bila kunci heap yang tersangkut. */
@@ -638,7 +638,7 @@ void switch_setup(void) {
         if (stat(BASE "/shaders", &st) != 0 && stat(BASE "/cache/shaders", &st) == 0) rename(BASE "/cache/shaders", BASE "/shaders");
         mkdir(BASE "/shaders", 0777);
     }
-    if (!freopen(BASE "/debug.log", "w", stderr)) return;
+    if (!freopen(BASE "/Toukiden2-Switch.log", "w", stderr)) return;
     setvbuf(stderr, NULL, _IONBF, 0);
     dup2(fileno(stderr), fileno(stdout)); setvbuf(stdout, NULL, _IONBF, 0);
     romfsInit();

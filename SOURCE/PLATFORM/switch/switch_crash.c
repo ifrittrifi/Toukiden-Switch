@@ -1,4 +1,4 @@
-/* switch_crash.c — saat crash, tulis register, alamat guest yang diakses, dan jejak panggilan ke debug.log.
+/* switch_crash.c — saat crash, tulis register, alamat guest yang diakses, dan jejak panggilan ke Toukiden2-Switch.log.
    Nama fungsi diambil dari romfs:/symbols.txt (keluaran `nm -n` ELF yang sama, dibuat saat build). */
 #include <switch.h>
 #include <stdio.h>

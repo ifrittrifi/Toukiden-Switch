@@ -3,10 +3,10 @@
 Belum ada angka dari Switch. Ukur dulu, baru optimalkan.
 
 - `perf_report=true` (bawaan di `config.ini`) menulis `[perf]`, `[cpu]`, dan
-  `[prof]` ke `debug.log` tiap 600 frame, serta lonjakan di atas 70 ms.
+  `[prof]` ke `Toukiden2-Switch.log` tiap 600 frame, serta lonjakan di atas 70 ms.
 - `fps_counter=true` menampilkan FPS di layar.
 - Uji satu sesi yang melewati menu, markas, dan pertarungan, lalu kirim
-  `debug.log`.
+  `Toukiden2-Switch.log`.
 - PGO/LTO dikerjakan paling akhir.
 
 ## Optimasi dari SenranEV-Vita (commit 5cb4708), belum diuji di Toukiden
@@ -19,7 +19,7 @@ Belum ada angka dari Switch. Ukur dulu, baru optimalkan.
 
 ## Pemangkasan pemborosan (2026-12-05), belum diuji di Switch
 
-Temuan dari debug.log (build dengan parallel, resolusi 1.5):
+Temuan dari Toukiden2-Switch.log (build dengan parallel, resolusi 1.5):
 - Battle berat: satu thread game tanpa nama memakai 94-98% satu inti, fps 13-16. GPU ~19 ms dan renderer
   ~22 ms per frame. Fungsi mana yang berat belum diketahui (perlu `profil_pc=true`).
 - Layar ringan pada 30 fps: semua thread rendah, jadi tidak tampak busy-wait pembatas frame di sana.
@@ -40,7 +40,7 @@ Perubahan:
   0,49 -> 0,033 ms; SNR sinus 440/3000/8000 Hz 69/91/91 dB.
 - Perbaikan kecil: getenv("SENRAN_DUMP_WORDS") dipanggil di tiap panggilan HLE, kini sekali saja.
 
-## Hasil uji setelah perbaikan resampler (debug.log 2026-12-05 siang)
+## Hasil uji setelah perbaikan resampler (Toukiden2-Switch.log 2026-12-05 siang)
 
 - Battle (400-570 draw): 21-29 fps; sebelumnya 11-16 fps pada pertarungan berat. Adegan tidak identik.
 - Thread game tanpa nama tersibuk: 5-28% (sebelumnya 91-97%). Antrean audio kehabisan: 5 (sebelumnya >1200).

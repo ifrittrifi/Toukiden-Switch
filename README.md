@@ -31,11 +31,11 @@ Workflow `toukiden-nro` menghasilkan artifact `Toukiden2-Switch` (NRO) dan
 /switch/Toukiden2-Switch/PCSE00940/     isi folder game + lima berkas .elf
 ```
 Jalankan lewat *title override* (tahan R saat membuka game), bukan Album.
-`debug.log` dan `config.ini` dibuat di `/switch/Toukiden2-Switch/`.
+`Toukiden2-Switch.log` dan `config.ini` dibuat di `/switch/Toukiden2-Switch/`.
 
 ## Kekurangan yang diketahui
 - `SceAudiodec` bisu.
-- Sejumlah fungsi sistem belum ada; dicatat sekali di `debug.log`
+- Sejumlah fungsi sistem belum ada; dicatat sekali di `Toukiden2-Switch.log`
   ("HLE belum ada") dan mengembalikan 0.
 
 ## Aturan data
