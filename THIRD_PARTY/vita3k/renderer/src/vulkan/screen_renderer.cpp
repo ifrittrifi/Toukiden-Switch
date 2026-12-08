@@ -198,14 +198,6 @@ bool ScreenRenderer::setup() {
     if (!surface_format_found)
         surface_format = surface_formats[0];
 
-#ifdef SENRAN_PORT
-    // depth24 (config.ini): D24S8 memakai trafik memori depth lebih kecil daripada D32S8; matikan bila ada tembus pandang/garis aneh
-    const bool senran_depth24 = switch_config("depth24") != 0 && support_d24u8;
-    if (senran_depth24) {
-        std::fprintf(stderr, "[depth] format D24_UNORM_S8 (depth24=true)\n");
-        state.deep_stencil_use = vk::Format::eD24UnormS8Uint;
-    } else
-#endif
     if (support_d32u8) {
         LOG_INFO_ONCE("Your device support high deep stencil quality");
         state.deep_stencil_use = vk::Format::eD32SfloatS8Uint;
