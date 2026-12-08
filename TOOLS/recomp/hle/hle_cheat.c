@@ -8,7 +8,10 @@
 #include <stdint.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
 #include "recomp_cpu.h"
+#include "hle_util.h"
 
 #define SAVE_SIZE 497875u
 static const uint32_t money_at[2] = { 0x6F, 0x41EEB };
@@ -143,7 +146,32 @@ static int enabled(const char *name, const char *label) {
     return 1;
 }
 
+/* frame_poll: fn_8145250C(timer*, vblank) di loop pembatas frame (fn_81208B90) menunggu sampai vcount maju `vblank` lalu
+   game memeriksa lagi apakah frame berikutnya siap. Pemeriksaan hanya tiap vblank, jadi frame yang siap di tengah vblank
+   menunggu sampai 16,7 ms (waktu frame jadi kelipatan vblank). Di sini tunggu dipotong ±2 ms; timer baru ditulis saat
+   vblank penuh telah lewat, sama seperti aslinya. */
+static uint32_t vcount_now(void) {
+    struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint32_t)(t.tv_sec * 60 + t.tv_nsec / 16683350);
+}
+static int frame_poll_hook(CPU *c) {
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("SENRAN_FRAME_POLL"); on = e && *e == '1'; if (on) fprintf(stderr, "[config] frame_poll aktif\n"); }
+    if (!on) return 0;
+    const uint32_t timer = c->r[0], need = c->r[1];
+    const uint32_t start = LD32(timer);
+    uint32_t now = vcount_now();
+    if (now - start < need) {
+        usleep(2000);
+        now = vcount_now();
+        if (now - start < need) { c->r[0] = 0; return 1; }   /* belum cukup: kembali lebih awal, loop memanggil lagi */
+    }
+    ST32(timer, now); ST32(timer + 4, (uint32_t)((int32_t)now >> 31));
+    return 1;
+}
+
 int hle_cheat_hook(CPU *c, uint32_t fn) {
+    if (fn == 0x8145250C) return frame_poll_hook(c);
     static int no_material = -1, unlock_all = -1;
     if (no_material < 0) {
         unlock_all = enabled("SENRAN_CHEAT_UNLOCK", "unlock_all_equipment");
