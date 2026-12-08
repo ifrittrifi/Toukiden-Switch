@@ -462,6 +462,9 @@ static void pass_end(VKContext &c, VKState &state) {
 }
 
 // frame slot yang dipakai ulang sudah selesai di GPU (fence ditunggu): ambil hasilnya
+struct LastPass { uint32_t w, h, draws; float ms; };
+static LastPass last_pass[24];
+static uint32_t last_n = 0;
 static void collect(VKState &state) {
     if (supported <= 0)
         return;
@@ -505,6 +508,14 @@ static void collect(VKState &state) {
             if (span < 1000000000ull)
                 total_span_ns += span;
         }
+        {
+            // urutan pass satu frame (frame terakhir yang terbaca), dicetak tiap 600 frame
+            last_n = 0;
+            for (uint32_t i = 0; i < s.used && last_n < 24; i++) {
+                if (ts[i * 2 + 1] < ts[i * 2]) continue;
+                last_pass[last_n++] = { s.w[i], s.h[i], s.draws[i], static_cast<float>(double(ts[i * 2 + 1] - ts[i * 2]) * period / 1e6) };
+            }
+        }
         for (uint32_t i = 0; i < s.used; i++) {
             if (ts[i * 2 + 1] < ts[i * 2])
                 continue;
@@ -540,6 +551,13 @@ static void collect(VKState &state) {
             n += std::snprintf(line + n, sizeof line - n, " %ux%u=%.1f/%.1f/%.0f", agg[best].w, agg[best].h,
                 double(agg[best].ns) / 1e6 / frames, double(agg[best].passes) / frames, double(agg[best].draws) / frames);
             agg[best].ns = 0;
+        }
+        {
+            char pl[900];
+            int pn = std::snprintf(pl, sizeof pl, "[gpu] urutan pass satu frame (ukuran draw ms):");
+            for (uint32_t i = 0; i < last_n && pn < 820; i++)
+                pn += std::snprintf(pl + pn, sizeof pl - pn, " %ux%u/%u/%.1f", last_pass[i].w, last_pass[i].h, last_pass[i].draws, last_pass[i].ms);
+            std::fprintf(stderr, "%s\n", pl);
         }
         {
             // composite layar terhadap scene: jeda sebelum (scene terakhir -> awal composite) dan sesudah (akhir composite -> scene berikut)
