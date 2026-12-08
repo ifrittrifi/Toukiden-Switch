@@ -401,6 +401,14 @@ static bool check(VKState &state) {
     return supported > 0;
 }
 
+struct Iv { uint64_t a, b; };
+static Iv scene_ring[128], comp_ring[128];
+static uint32_t scene_n = 0, comp_n = 0;
+
+bool ts_supported(VKState &state) { return check(state); }
+// composite layar (awal, akhir) dalam tick GPU; dibaca saat image swapchain dipakai ulang
+void note_composite(uint64_t t0, uint64_t t1) { comp_ring[comp_n++ % 128] = { t0, t1 }; }
+
 static void scene_begin(VKContext &c, VKState &state) {
     if (!check(state))
         return;
@@ -479,6 +487,7 @@ static void collect(VKState &state) {
             busy += static_cast<uint64_t>(double(e - b) * period);
         }
         if (f1 > f0 && static_cast<uint64_t>(double(f1 - f0) * period) < 1000000000ull) {
+            scene_ring[scene_n++ % 128] = { f0, f1 };
             total_frame_ns += static_cast<uint64_t>(double(f1 - f0) * period);
             total_scene_ns += busy;
             total_scenes += s.scenes;
@@ -519,7 +528,7 @@ static void collect(VKState &state) {
     s.used = 0;
     s.scenes = 0;
     if (frames >= 600) {
-        char line[900];
+        char line[1100];
         int n = std::snprintf(line, sizeof line, "[gpu] %llu frame: render pass/frame=%.1f GPU ms/frame=%.1f rentang-GPU ms/frame=%.1f (di luar pass %.1f) | per ukuran target (ms/frame, pass/frame, draw/frame):",
             (unsigned long long)frames, double(total_passes) / frames, double(total_ns) / 1e6 / frames, double(total_span_ns) / 1e6 / frames,
             double(total_span_ns > total_ns ? total_span_ns - total_ns : 0) / 1e6 / frames);
@@ -531,6 +540,29 @@ static void collect(VKState &state) {
             n += std::snprintf(line + n, sizeof line - n, " %ux%u=%.1f/%.1f/%.0f", agg[best].w, agg[best].h,
                 double(agg[best].ns) / 1e6 / frames, double(agg[best].passes) / frames, double(agg[best].draws) / frames);
             agg[best].ns = 0;
+        }
+        {
+            // composite layar terhadap scene: jeda sebelum (scene terakhir -> awal composite) dan sesudah (akhir composite -> scene berikut)
+            double ex = 0, ga = 0, gb = 0;
+            unsigned nc = 0, na = 0, nb = 0;
+            const uint32_t cn = std::min<uint32_t>(comp_n, 128), sn = std::min<uint32_t>(scene_n, 128);
+            for (uint32_t i = 0; i < cn; i++) {
+                const Iv c = comp_ring[i];
+                if (c.b <= c.a)
+                    continue;
+                nc++;
+                ex += double(c.b - c.a) * period;
+                uint64_t best_end = 0, best_start = ~0ull;
+                for (uint32_t j = 0; j < sn; j++) {
+                    const Iv sc = scene_ring[j];
+                    if (sc.b <= c.a && sc.b > best_end) best_end = sc.b;
+                    if (sc.a >= c.b && sc.a < best_start) best_start = sc.a;
+                }
+                if (best_end && double(c.a - best_end) * period < 1e9) { ga += double(c.a - best_end) * period; na++; }
+                if (best_start != ~0ull && double(best_start - c.b) * period < 1e9) { gb += double(best_start - c.b) * period; nb++; }
+            }
+            n += std::snprintf(line + n, sizeof line - n, " | composite: eksekusi=%.2f ms, jeda scene->composite=%.2f ms, jeda composite->scene=%.2f ms (n=%u)",
+                nc ? ex / 1e6 / nc : 0.0, na ? ga / 1e6 / na : 0.0, nb ? gb / 1e6 / nb : 0.0, nc);
         }
         n += std::snprintf(line + n, sizeof line - n, " | scene: %.1f/frame, awal-scene-pertama..akhir-scene-terakhir=%.1f ms/frame, jumlah-scene=%.1f ms/frame",
             double(total_scenes) / frames, double(total_frame_ns) / 1e6 / frames, double(total_scene_ns) / 1e6 / frames);

@@ -59,6 +59,13 @@ Java_org_vita3k_emulator_EmuSurface_setSurfaceStatus(JNIEnv *, jobject, jboolean
 
 namespace renderer::vulkan {
 
+#ifdef SENRAN_PORT
+namespace senran_gpuprof {
+bool ts_supported(VKState &state);
+void note_composite(uint64_t t0, uint64_t t1);
+} // namespace senran_gpuprof
+#endif
+
 namespace {
 
 bool window_has_drawable_size(const VKState &state) {
@@ -469,6 +476,16 @@ bool ScreenRenderer::acquire_swapchain_image() {
     }
     state.device.resetFences(fences[swapchain_image_idx]);
 
+#ifdef SENRAN_PORT
+    // composite anterior yang memakai image ini sudah selesai (fence ditunggu): ambil timestamp-nya
+    if (senran_ts_pool && swapchain_image_idx < 8 && senran_ts_valid[swapchain_image_idx]) {
+        uint64_t ts[2] = {};
+        if (state.device.getQueryPoolResults(senran_ts_pool, swapchain_image_idx * 2, 2, sizeof ts, ts, 8, vk::QueryResultFlagBits::e64) == vk::Result::eSuccess)
+            senran_gpuprof::note_composite(ts[0], ts[1]);
+        senran_ts_valid[swapchain_image_idx] = false;
+    }
+#endif
+
     // begin the render command
     current_cmd_buffer = command_buffers[swapchain_image_idx];
     current_cmd_buffer.reset();
@@ -479,6 +496,18 @@ bool ScreenRenderer::acquire_swapchain_image() {
         };
         current_cmd_buffer.begin(begin_info);
     }
+
+#ifdef SENRAN_PORT
+    if (swapchain_image_idx < 8 && senran_gpuprof::ts_supported(state)) {
+        if (!senran_ts_pool) {
+            const vk::QueryPoolCreateInfo info{ .queryType = vk::QueryType::eTimestamp, .queryCount = 16 };
+            senran_ts_pool = state.device.createQueryPool(info);
+        }
+        current_cmd_buffer.resetQueryPool(senran_ts_pool, swapchain_image_idx * 2, 2);
+        current_cmd_buffer.writeTimestamp(vk::PipelineStageFlagBits::eTopOfPipe, senran_ts_pool, swapchain_image_idx * 2);
+        senran_ts_valid[swapchain_image_idx] = false;
+    }
+#endif
 
     return true;
 }
@@ -565,6 +594,12 @@ void ScreenRenderer::swap_window() {
 #endif
     // first submit the command buffer
     current_cmd_buffer.endRenderPass();
+#ifdef SENRAN_PORT
+    if (senran_ts_pool && swapchain_image_idx < 8) {
+        current_cmd_buffer.writeTimestamp(vk::PipelineStageFlagBits::eBottomOfPipe, senran_ts_pool, swapchain_image_idx * 2 + 1);
+        senran_ts_valid[swapchain_image_idx] = true;
+    }
+#endif
     current_cmd_buffer.end();
     vk::SubmitInfo submit_info{};
     std::array<vk::Semaphore, 1> wait_semaphores = { image_acquired_semaphores[current_frame] };

@@ -73,6 +73,9 @@ public:
     vk::Buffer vita_surface_staging;
 
     vk::CommandBuffer current_cmd_buffer;
+    // profiler GPU (port): timestamp awal/akhir composite per image swapchain
+    vk::QueryPool senran_ts_pool;
+    bool senran_ts_valid[8] = {};
 
     // these are used by the gui
     uint32_t swapchain_image_idx = ~0;
