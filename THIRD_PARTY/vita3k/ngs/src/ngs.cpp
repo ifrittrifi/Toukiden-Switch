@@ -25,6 +25,9 @@
 
 #include <util/vector_utils.h>
 
+#include <atomic>
+#include <chrono>
+
 namespace ngs {
 Rack::Rack(System *mama, const Ptr<void> memspace, const uint32_t memspace_size)
     : MempoolObject(memspace, memspace_size)
@@ -107,8 +110,6 @@ int32_t VoiceInputManager::receive(const MemState &mem, ngs::Patch *patch, const
     return 0;
 }
 
-#include <atomic>
-#include <chrono>
 // pengukuran (senran_perf.h): waktu game menunggu kunci suara NGS dan lama satu pembaruan NGS
 std::atomic<uint64_t> senran_ngs_wait_ns{ 0 }, senran_ngs_wait_calls{ 0 }, senran_ngs_upd_ns{ 0 }, senran_ngs_upd_calls{ 0 };
 namespace {
