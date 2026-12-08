@@ -221,7 +221,7 @@ void set_context(VKContext &context, MemState &mem, VKRenderTarget *rt, const Fe
         context.senran_split_n = 0;
         const int limit = switch_config_split_draw();
         const char *why = limit <= 0 ? "mati di config.ini" : color_surface_fin == nullptr ? "tanpa surface warna" : rt->multisample_mode ? "multisample"
-            : (context.state.features.support_shader_interlock || features.use_mask_bit) ? "shader interlock/mask bit" : rt->has_macroblock_sync ? "macroblock sync" : nullptr;
+            : context.state.features.support_shader_interlock ? "shader interlock" : rt->has_macroblock_sync ? "macroblock sync" : nullptr;
         context.senran_split_ok = why == nullptr;
         if (context.senran_split_ok)
             force_store = true;
@@ -230,7 +230,7 @@ void set_context(VKContext &context, MemState &mem, VKRenderTarget *rt, const Fe
             logged_on = true;
             std::fprintf(stderr, "[split] aktif: scene dikirim ke GPU tiap %d draw\n", limit);
         } else if (why != nullptr && limit > 0) {
-            unsigned idx = color_surface_fin == nullptr ? 0 : rt->multisample_mode ? 1 : (context.state.features.support_shader_interlock || features.use_mask_bit) ? 2 : 3;
+            unsigned idx = color_surface_fin == nullptr ? 0 : rt->multisample_mode ? 1 : context.state.features.support_shader_interlock ? 2 : 3;
             if (!logged_off[idx]) {
                 logged_off[idx] = true;
                 std::fprintf(stderr, "[split] tidak dipakai untuk satu scene: %s\n", why);
