@@ -968,7 +968,10 @@ void PipelineCache::compiler_thread(MemState &mem) {
         request->fragment_program_gxm->compile_threads_on.fetch_sub(1, std::memory_order_release);
 
         const auto time_s = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-        next_pipeline_cache_save = time_s + pipeline_cache_save_delay;
+        // port: jadwalkan simpan 15 detik setelah kompilasi PERTAMA yang belum tersimpan; jangan diundur tiap kompilasi baru,
+        // kalau tidak cache tidak pernah tersimpan selama shader terus bermunculan (game ditutup = semuanya hilang)
+        if (next_pipeline_cache_save == std::numeric_limits<uint64_t>::max())
+            next_pipeline_cache_save = time_s + pipeline_cache_save_delay;
 
         state.shaders_count_compiled++;
 
@@ -1286,7 +1289,10 @@ vk::Pipeline PipelineCache::retrieve_pipeline(VKContext &context, SceGxmPrimitiv
         vk::Pipeline result = compile_pipeline(type, render_pass, vertex_program_gxm, fragment_program_gxm, record, context.shader_hints, mem);
 
         const auto time_s = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-        next_pipeline_cache_save = time_s + pipeline_cache_save_delay;
+        // port: jadwalkan simpan 15 detik setelah kompilasi PERTAMA yang belum tersimpan; jangan diundur tiap kompilasi baru,
+        // kalau tidak cache tidak pernah tersimpan selama shader terus bermunculan (game ditutup = semuanya hilang)
+        if (next_pipeline_cache_save == std::numeric_limits<uint64_t>::max())
+            next_pipeline_cache_save = time_s + pipeline_cache_save_delay;
 
         if (!already_in_cache)
             state.shaders_count_compiled++;
