@@ -134,7 +134,7 @@ static void load_config(void) {
             for (unsigned i = 0; i < sizeof renamed / sizeof renamed[0]; i++)
                 if (!strcmp(key, renamed[i][0])) { strcpy(key, renamed[i][1]); break; }
             /* opsi yang sudah dihapus: berkas ditulis ulang supaya barisnya hilang */
-            if (!strcmp(key, "screen_prediction") || !strcmp(key, "prediksi_layar") || !strcmp(key, "l3") || !strcmp(key, "aim_test") || !strcmp(key, "memory_scan") || !strcmp(key, "cheat_dump") || !strcmp(key, "present_immediate")) { old_format = 1; continue; }
+            if (!strcmp(key, "screen_prediction") || !strcmp(key, "prediksi_layar") || !strcmp(key, "l3") || !strcmp(key, "aim_test") || !strcmp(key, "memory_scan") || !strcmp(key, "cheat_dump") || !strcmp(key, "present_immediate") || !strcmp(key, "frame_poll")) { old_format = 1; continue; }
             if (!strcmp(key, "unlimited_money")) {
                 char *end = text;
                 const long v = strtol(text, &end, 10);
