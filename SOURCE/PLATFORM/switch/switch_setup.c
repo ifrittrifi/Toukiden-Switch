@@ -174,8 +174,8 @@ static void load_config(void) {
                 char *end; const double v = strtod(text, &end);
                 seen_fm = 1;
                 if (!strcasecmp(text, "false")) focus_mult = 0;   /* format lama: false = mati */
-                else if (end == text || *end || v < 0.0 || v > 10.0) fprintf(stderr, "[config] focus_regen_multiplier=%s tidak dikenali (0.0-10.0), cheat mati\n", text);
-                else focus_mult = v;
+                else if (end == text || *end || v < 0.0) fprintf(stderr, "[config] focus_regen_multiplier=%s tidak dikenali (0.0-10.0), cheat mati\n", text);
+                else focus_mult = v > 10.0 ? 10.0 : v;   /* di atas batas maksimal dibaca 10 */
                 continue;
             }
             if (!strcmp(key, "focus_regen_no_delay")) {
