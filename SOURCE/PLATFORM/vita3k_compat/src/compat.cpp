@@ -290,8 +290,11 @@ extern "C" int compat_gxm_init(void) {
     g_env->renderer->late_init(cfg, io.title_id, mem);
     {
         // Muat cache shader dan pipeline dari sesi sebelumnya; tanpa ini semua shader diterjemahkan ulang tiap game
-        // dibuka. Cache dari build lain dibuang karena penerjemah shader bisa sudah berubah.
-        static const char build_stamp[] = __DATE__ " " __TIME__;
+        // dibuka. Cache dibuang bila versinya berbeda karena penerjemah shader bisa sudah berubah.
+        // Versi cache, bukan tanggal build: cache dipakai ulang antar build. NAIKKAN angka ini hanya bila kode yang
+        // menerjemahkan shader atau membentuk pipeline berubah (THIRD_PARTY/vita3k/shader, renderer/vulkan/pipeline_cache,
+        // pembuatan SPIR-V); perubahan profiler, log, HLE, atau input tidak perlu.
+        static const char build_stamp[] = "shader-cache-v1";
         const fs::path stamp_path = g_env->renderer->shaders_path / "build.txt";
         char old_stamp[64] = {};
         if (FILE *f = std::fopen(stamp_path.string().c_str(), "r")) {
@@ -302,7 +305,7 @@ extern "C" int compat_gxm_init(void) {
         const bool new_build = std::strcmp(old_stamp, build_stamp) != 0;
         if (new_build) {
             fs::remove_all(g_env->renderer->shaders_path, ec);
-            LOG_INFO("Cache shader: build baru, dibuat dari awal");
+            LOG_INFO("Cache shader: versi baru, dibuat dari awal");
         } else {
             const bool loaded = renderer::get_shaders_cache_hashs(*g_env->renderer);
             LOG_INFO("Cache shader: {} ({} entri)", loaded ? "dimuat" : "belum ada", g_env->renderer->shaders_cache_hashs.size());
