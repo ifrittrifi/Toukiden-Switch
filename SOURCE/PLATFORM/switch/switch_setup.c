@@ -67,6 +67,10 @@ static int unlock_all_mitama = 0;   /* config.ini unlock_all_mitama=true|false *
 static double focus_mult = 1.0;   /* config.ini focus_regen_multiplier (0.0-10.0); 0 = tidak ada regen, 1.0 = bawaan */
 static int focus_on = 0;          /* false (bawaan) = cheat mati, game tidak diubah sama sekali */
 static int focus_nodelay = 0;   /* config.ini focus_regen_no_delay=true|false */
+#define SPLIT_MIN 16
+#define SPLIT_MAKS 2000
+static int scene_split = 128;   /* config.ini scene_split=false|angka: scene besar dikirim ke GPU tiap sekian draw; 0 = mati */
+int switch_config_split_draw(void) { return scene_split; }
 static int max_mitama_skill = 0;   /* config.ini max_mitama_skill=true|false */
 
 /* perbaikan tampilan yang selalu aktif dan tidak ada di config.ini */
@@ -97,6 +101,10 @@ static void write_config(void) {
         }
         for (unsigned i = 0; i < CONFIG_COUNT; i++)
             if (config[i].group == group) fprintf(f, "# %s\n%s=%s\n", config[i].note, config[i].key, config[i].value ? "true" : "false");
+        if (group == PERFORMANCE) {
+            fprintf(f, "# Vulkan: scene besar (banyak draw, mis. village) dikirim ke GPU bertahap tiap sekian draw (16 sampai 2000) supaya GPU mulai menggambar sambil CPU masih merekam; false = mati (satu kiriman per scene)\n");
+            if (scene_split > 0) fprintf(f, "scene_split=%d\n", scene_split); else fprintf(f, "scene_split=false\n");
+        }
     }
     fprintf(f, "\n# ===== CHEAT =====\n");
     fprintf(f, "# false = mati, atau angka 0 sampai 9999999 = money diisi sebesar itu tiap save dimuat (baru tersimpan kalau kamu menyimpan game)\n");
@@ -122,7 +130,7 @@ static void write_config(void) {
 
 static void load_config(void) {
     unsigned char seen[CONFIG_COUNT] = { 0 };
-    int seen_resolution = 0, seen_money = 0, seen_material = 0, seen_unlock = 0, seen_mitama = 0, seen_mskill = 0, seen_fm = 0, seen_fn = 0, obsolete = 0, old_format = 0, seen_trigger[2] = { 0, 0 };
+    int seen_resolution = 0, seen_money = 0, seen_material = 0, seen_unlock = 0, seen_mitama = 0, seen_mskill = 0, seen_fm = 0, seen_fn = 0, seen_split = 0, obsolete = 0, old_format = 0, seen_trigger[2] = { 0, 0 };
     FILE *f = fopen(BASE "/config.ini", "r");
     if (f) {
         char line[128], key[64], text[16];
@@ -179,6 +187,14 @@ static void load_config(void) {
                 else { focus_on = 1; focus_mult = v > 10.0 ? 10.0 : v; }   /* di atas batas maksimal dibaca 10 */
                 continue;
             }
+            if (!strcmp(key, "scene_split")) {
+                char *end; const long v = strtol(text, &end, 10);
+                seen_split = 1;
+                if (!strcasecmp(text, "false")) scene_split = 0;
+                else if (end == text || *end || v < 0) fprintf(stderr, "[config] scene_split=%s tidak dikenali, memakai %d\n", text, scene_split);
+                else scene_split = v == 0 ? 0 : v < SPLIT_MIN ? SPLIT_MIN : v > SPLIT_MAKS ? SPLIT_MAKS : (int)v;
+                continue;
+            }
             if (!strcmp(key, "focus_regen_no_delay")) {
                 const int value = parse_bool(text);
                 seen_fn = 1;
@@ -222,10 +238,11 @@ static void load_config(void) {
        Berkas yang sempat memakai l3= sudah berisi zl=demon. */
     if (f && (old_controls || !seen_r3) && (trigger_button[0] == 0 || trigger_button[0] == 7)) trigger_button[0] = 8;
     old_format |= old_controls;
-    int incomplete = !seen_resolution || !seen_trigger[0] || !seen_trigger[1] || !seen_r3 || !seen_money || !seen_material || !seen_unlock || !seen_mitama || !seen_mskill || !seen_fm || !seen_fn || obsolete;
+    int incomplete = !seen_resolution || !seen_trigger[0] || !seen_trigger[1] || !seen_r3 || !seen_money || !seen_material || !seen_unlock || !seen_mitama || !seen_mskill || !seen_fm || !seen_fn || !seen_split || obsolete;
     for (unsigned i = 0; i < CONFIG_COUNT; i++) incomplete |= !seen[i];
     if (!f || incomplete || old_format) write_config();
     for (unsigned i = 0; i < CONFIG_COUNT; i++) fprintf(stderr, "[config] %s=%s\n", config[i].key, config[i].value ? "true" : "false");
+    if (scene_split > 0) fprintf(stderr, "[config] scene_split=%d\n", scene_split); else fprintf(stderr, "[config] scene_split=false\n");
     fprintf(stderr, "[config] resolution=%.2f\n", resolution);
     for (int i = 0; i < 2; i++) fprintf(stderr, "[config] %s=%s\n", trigger_key[i], vita_button[trigger_button[i]].name);
     fprintf(stderr, "[config] r3=%s\n", r3_run ? "run" : "off");
