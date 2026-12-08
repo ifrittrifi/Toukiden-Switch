@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <array>
@@ -917,6 +918,15 @@ std::string to_debug_str<SceGxmTransferFlags>(const MemState &mem, SceGxmTransfe
     return std::to_string(type);
 }
 
+#if defined(SENRAN_PORT) && defined(__SWITCH__)
+extern "C" int switch_config(const char *key);   // switch_setup.c
+// pengukur antrean display (log [antrean-layar] tiap 300 AddEntry)
+namespace senran_dq {
+static inline uint64_t now_ns() { return (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+static std::atomic<uint64_t> add_wait_ns{ 0 }, add_n{ 0 }, add_qsize{ 0 }, gpu_wait_ns{ 0 }, cb_ns{ 0 }, lat_ns{ 0 }, lat_max_ns{ 0 }, done_n{ 0 };
+}
+#endif
+
 static void display_entry_thread(EmuEnvState &emuenv) {
     auto &display_queue = emuenv.gxm.display_queue;
     const ThreadStateRef display_thread = emuenv.kernel.get_thread(emuenv.gxm.display_queue_thread);
@@ -933,6 +943,9 @@ static void display_entry_thread(EmuEnvState &emuenv) {
         SceGxmSyncObject *old_sync = display_callback->old_sync.get(emuenv.mem);
         SceGxmSyncObject *new_sync = display_callback->new_sync.get(emuenv.mem);
 
+#if defined(SENRAN_PORT) && defined(__SWITCH__)
+        const uint64_t senran_t0 = senran_dq::now_ns();
+#endif
         // sceGxmDisplayQueueAddEntry waits for both buffers to complete
         if (renderer::wishlist(old_sync, display_callback->old_sync_timestamp) == renderer::SyncWaitResult::Shutdown) {
             return;
@@ -943,6 +956,10 @@ static void display_entry_thread(EmuEnvState &emuenv) {
             }
         }
 
+#if defined(SENRAN_PORT) && defined(__SWITCH__)
+        const uint64_t senran_t1 = senran_dq::now_ns();
+        senran_dq::gpu_wait_ns += senran_t1 - senran_t0;
+#endif
         // check if we're shutting down before calling call_and_wait to avoid deadlock
         if (emuenv.display.abort.load()) {
             LOG_DEBUG("Abort detected, removing display callback data and exiting");
@@ -958,6 +975,18 @@ static void display_entry_thread(EmuEnvState &emuenv) {
         // Now run callback
         display_thread->call_and_wait(display_callback->data);
 
+#if defined(SENRAN_PORT) && defined(__SWITCH__)
+        {
+            const uint64_t senran_t2 = senran_dq::now_ns();
+            senran_dq::cb_ns += senran_t2 - senran_t1;
+            if (display_callback->t_add_ns) {
+                const uint64_t lat = senran_t2 - display_callback->t_add_ns;
+                senran_dq::lat_ns += lat;
+                if (lat > senran_dq::lat_max_ns.load()) senran_dq::lat_max_ns.store(lat);
+            }
+            senran_dq::done_n++;
+        }
+#endif
         // Notifies the renderer of the completion of the callback for the display_entry.
         // The last_display of the entry, when pushed into the queue, is guaranteed to be timestamp_ahead + 1 at the time of the call.
         renderer::subject_done(old_sync, display_callback->old_sync_timestamp + 1);
@@ -2481,6 +2510,9 @@ EXPORT(int, sceGxmDisplayQueueAddEntry, Ptr<SceGxmSyncObject> oldBuffer, Ptr<Sce
     // The firmware waits for a free slot before it reserves the sync objects. The thread waits here
     // for another thread's addition and for the slot, and the debugger can stop the process meanwhile.
     std::unique_lock<std::mutex> add_lock(emuenv.gxm.display_queue_add_mutex, std::defer_lock);
+#if defined(SENRAN_PORT) && defined(__SWITCH__)
+    const uint64_t senran_a0 = senran_dq::now_ns();
+#endif
     {
         const ThreadState::HostWait waiting(*emuenv.kernel.get_thread(thread_id));
         add_lock.lock();
@@ -2495,6 +2527,18 @@ EXPORT(int, sceGxmDisplayQueueAddEntry, Ptr<SceGxmSyncObject> oldBuffer, Ptr<Sce
 
 #if defined(SENRAN_PORT) && defined(__SWITCH__)
     senran_count_game_frame();
+    {
+        senran_dq::add_wait_ns += senran_dq::now_ns() - senran_a0;
+        senran_dq::add_qsize += emuenv.gxm.display_queue.size();
+        if (++senran_dq::add_n % 300 == 0) {
+            const double n = 300.0, dn = (double)(senran_dq::done_n.load() ? senran_dq::done_n.load() : 1);
+            std::fprintf(stderr, "[antrean-layar] 300 frame: game-tunggu-slot=%.2f ms | isi-antrean=%.2f dari maks %u | callback-tunggu-GPU=%.2f ms | callback-jalan=%.2f ms | latensi-kirim->tampil=%.1f ms (maks %.0f)\n",
+                         senran_dq::add_wait_ns.exchange(0) / 1e6 / n, senran_dq::add_qsize.exchange(0) / n, (unsigned)emuenv.gxm.display_queue.maxPendingCount_,
+                         senran_dq::gpu_wait_ns.exchange(0) / 1e6 / dn, senran_dq::cb_ns.exchange(0) / 1e6 / dn,
+                         senran_dq::lat_ns.exchange(0) / 1e6 / dn, senran_dq::lat_max_ns.exchange(0) / 1e6);
+            senran_dq::done_n.store(0);
+        }
+    }
 #endif
 
     DisplayFrameInfo *frame = predict_next_image(emuenv, newBuffer.address());
@@ -2510,6 +2554,9 @@ EXPORT(int, sceGxmDisplayQueueAddEntry, Ptr<SceGxmSyncObject> oldBuffer, Ptr<Sce
         .new_sync_timestamp = newBufferSync->timestamp_ahead,
         .frame_predicted = frame != nullptr
     };
+#if defined(SENRAN_PORT) && defined(__SWITCH__)
+    display_callback.t_add_ns = senran_dq::now_ns();
+#endif
 
     const uint32_t old_last_display = oldBufferSync->last_display;
     const uint32_t new_last_display = newBufferSync->last_display;
@@ -3235,6 +3282,13 @@ EXPORT(int, sceGxmInitialize, const SceGxmInitializeParams *params) {
     emuenv.gxm.params = *params;
     // A slot stays occupied until its callback returns, like the firmware
     emuenv.gxm.display_queue.maxPendingCount_ = params->displayQueueMaxPendingCount;
+#if defined(SENRAN_PORT) && defined(__SWITCH__)
+    {   // antrean_layar=N: tambah N slot antrean display supaya thread game tidak berhenti menunggu GPU (0 = seperti game aslinya)
+        const int extra = switch_config("antrean_layar");
+        if (extra > 0) emuenv.gxm.display_queue.maxPendingCount_ += (size_t)(extra > 4 ? 4 : extra);
+        std::fprintf(stderr, "[antrean-layar] maks antrean game=%u, dipakai=%u (antrean_layar=%d)\n", (unsigned)params->displayQueueMaxPendingCount, (unsigned)emuenv.gxm.display_queue.maxPendingCount_, extra);
+    }
+#endif
 
     const ThreadStateRef main_thread = emuenv.kernel.get_thread(thread_id);
     const ThreadStateRef display_queue_thread = emuenv.kernel.create_thread(emuenv.mem, "SceGxmDisplayQueue", emuenv.gxm.params.displayQueueCallback, SCE_KERNEL_HIGHEST_PRIORITY_USER, SCE_KERNEL_THREAD_CPU_AFFINITY_MASK_DEFAULT, SCE_KERNEL_STACK_SIZE_USER_DEFAULT, 0);

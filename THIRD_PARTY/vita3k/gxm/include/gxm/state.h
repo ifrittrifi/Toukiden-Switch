@@ -46,6 +46,7 @@ struct DisplayCallback {
     uint32_t old_sync_timestamp;
     uint32_t new_sync_timestamp;
     bool frame_predicted;
+    uint64_t t_add_ns = 0;   // senran: waktu AddEntry (ukur latensi antrean display)
 };
 
 struct MemoryMapInfo {
