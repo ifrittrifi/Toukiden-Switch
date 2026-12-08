@@ -8,7 +8,9 @@
 #include <stdint.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include "recomp_cpu.h"
+#include "hle_util.h"
 
 #define SAVE_SIZE 497875u
 static const uint32_t money_at[2] = { 0x6F, 0x41EEB };
@@ -143,7 +145,33 @@ static int enabled(const char *name, const char *label) {
     return 1;
 }
 
+/* pengukuran pembatas frame game: fn_8145250C(timer*, vblank) dipanggil sekali per frame (loop fn_81208B90).
+   Hanya mencatat; fungsi aslinya tetap jalan. Tiap 300 frame ke stderr: batas (vblank), sisa waktu yang sudah lewat
+   saat masuk (vblank), berapa kali tidak perlu menunggu, dan jarak antar-panggilan (= periode frame game). */
+static void limiter_note(CPU *c) {
+    static uint64_t last_ns, n, no_wait, per_ns, per_n, ent_sum, need_hist[8];
+    static double max_per;
+    struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
+    const uint64_t now_ns = (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
+    const uint32_t need = c->r[1], start = LD32(c->r[0]);
+    const uint32_t now = (uint32_t)(t.tv_sec * 60 + t.tv_nsec / 16683350);
+    const uint32_t elapsed = now - start;
+    if (last_ns) { const uint64_t d = now_ns - last_ns; if (d < 1000000000ull) { per_ns += d; per_n++; if ((double)d > max_per) max_per = (double)d; } }
+    last_ns = now_ns;
+    need_hist[need < 7 ? need : 7]++;
+    ent_sum += elapsed < 1000 ? elapsed : 0;
+    if (elapsed >= need) no_wait++;
+    if (++n % 300 == 0) {
+        fprintf(stderr, "[batas-frame] 300 panggilan: batas(vblank) n0=%llu n1=%llu n2=%llu n3=%llu n4+=%llu | sudah-lewat-saat-masuk=%.2f vblank | tanpa-tunggu=%llu | periode=%.1f ms (maks %.0f)\n",
+                (unsigned long long)need_hist[0], (unsigned long long)need_hist[1], (unsigned long long)need_hist[2], (unsigned long long)need_hist[3],
+                (unsigned long long)(need_hist[4] + need_hist[5] + need_hist[6] + need_hist[7]), (double)ent_sum / 300.0, (unsigned long long)no_wait,
+                per_n ? (double)per_ns / 1e6 / (double)per_n : 0.0, max_per / 1e6);
+        memset(need_hist, 0, sizeof need_hist); ent_sum = 0; no_wait = 0; per_ns = 0; per_n = 0; max_per = 0;
+    }
+}
+
 int hle_cheat_hook(CPU *c, uint32_t fn) {
+    if (fn == 0x8145250C) { limiter_note(c); return 0; }
     static int no_material = -1, unlock_all = -1;
     if (no_material < 0) {
         unlock_all = enabled("SENRAN_CHEAT_UNLOCK", "unlock_all_equipment");
