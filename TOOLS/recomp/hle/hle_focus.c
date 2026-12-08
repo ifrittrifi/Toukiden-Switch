@@ -2,9 +2,9 @@
    Hasil riset dump memori [T temuan, D belum diuji tulis]: objek kelas vtable 0x818D2774 (satu instance), Focus sekarang
    = float di +0x11C (skala 0..1000), maks di +0x118 dan +0x120 (1000).                                             [D]
    Tiap panggilan tick: bila Focus turun (dipakai), tidak diubah; bila naik (regen bawaan) ditambah (pengali-1) * kenaikan;
-   bila belum penuh, ditambah rate * detik, juga saat Focus sedang terpakai; no_delay: regen mengikuti kurva bawaan tanpa jeda. Nilai dibatasi ke [0, maks].
+   no_delay: regen mengikuti kurva bawaan tanpa jeda. Nilai dibatasi ke [0, maks].
    Objek dicari lewat vtable di heap, dicek ulang kalau vtable atau nilainya tidak masuk akal.
-   config.ini: focus_regen_multiplier (false|angka>1), focus_regen_per_second (false|angka, skala 0..1000). */
+   config.ini: focus_regen_multiplier (0.0-10.0; 0 = mati, 1.0 = bawaan). */
 #include "recomp_funcs.h"
 #include "hle_util.h"
 #include "guest_heap.h"
@@ -17,7 +17,7 @@
 #define OFS_CUR 0x11Cu
 #define OFS_MAX 0x118u
 
-static float f_mult = -1.0f, f_rate = -1.0f;
+static float f_mult = -1.0f;
 static int f_nodelay;
 static uint32_t obj;
 static float prev; static int have_prev;
@@ -58,8 +58,8 @@ static int valid(uint32_t o, float *cur, float *max) {
 
 void hle_focus_tick(void) {
     if (f_mult < -0.5f) {
-        const char *m = getenv("SENRAN_FOCUS_MULT"), *r = getenv("SENRAN_FOCUS_RATE");
-        f_mult = m ? (float)atof(m) : 0.0f; f_rate = r ? (float)atof(r) : 0.0f; f_nodelay = getenv("SENRAN_FOCUS_NODELAY") != NULL;
+        const char *m = getenv("SENRAN_FOCUS_MULT");
+        f_mult = m ? (float)atof(m) : 0.0f; f_nodelay = getenv("SENRAN_FOCUS_NODELAY") != NULL;
     }
     struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
     uint64_t us = (uint64_t)ts.tv_sec * 1000000u + ts.tv_nsec / 1000;
@@ -88,11 +88,10 @@ void hle_focus_tick(void) {
         if (delta < -0.01f || cur >= max) regen_t = 0.0f;   /* dipakai atau penuh: kurva regen mulai dari awal */
         else if (f_nodelay && delta <= 15.0f) {
             /* tanpa jeda: tiap frame tidak terpakai langsung ditambah sesuai kurva regen bawaan (x pengali bila ada); tambahan bawaan game ditimpa */
-            const float target = prev + curve_at(regen_t) * (f_mult > 1.0f ? f_mult : 1.0f);
+            const float target = prev + curve_at(regen_t) * (f_mult > 0.0f ? f_mult : 1.0f);
             add = target - cur;
             regen_t += dt;
-        } else if (delta > 0.0f && f_mult > 1.0f) add = (f_mult - 1.0f) * delta;
-        if (cur < max && f_rate > 0.0f) add += f_rate * dt;   /* tetap berlaku walau Focus sedang terpakai */
+        } else if (delta > 0.0f && f_mult > 0.0f && f_mult != 1.0f) add = (f_mult - 1.0f) * delta;
         if (add != 0.0f) { cur += add; if (cur > max) cur = max; if (cur < 0.0f) cur = 0.0f; stf(obj + OFS_CUR, cur); }
     }
     prev = cur; have_prev = 1;
