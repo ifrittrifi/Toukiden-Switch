@@ -302,6 +302,8 @@ extern "C" int compat_gxm_init(void) {
             old_stamp[got] = 0;
             std::fclose(f);
         }
+        // penanda build di log: tanggal kompilasi dan versi perilaku (simpan-cache=15s sejak kompilasi pertama)
+        LOG_INFO("Build: {} {} | simpan-cache=15s-pertama | profil-composite=ya", __DATE__, __TIME__);
         const bool new_build = std::strcmp(old_stamp, build_stamp) != 0;
         if (new_build) {
             fs::remove_all(g_env->renderer->shaders_path, ec);
