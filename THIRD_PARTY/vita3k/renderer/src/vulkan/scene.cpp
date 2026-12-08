@@ -808,11 +808,6 @@ void draw(VKContext &context, SceGxmPrimitiveType type, SceGxmIndexFormat format
 
     context.vertex_uniform_storage_allocated = false;
     context.fragment_uniform_storage_allocated = false;
-#ifdef SENRAN_PORT
-    // scene besar: kirim bagian yang sudah direkam ke GPU supaya GPU mulai menggambar sambil CPU masih merekam
-    if (context.senran_split_ok && !maskupdate && context.in_renderpass && ++context.senran_split_n >= switch_config_split_draw())
-        context.senran_split_scene();
-#endif
 }
 
 } // namespace renderer::vulkan

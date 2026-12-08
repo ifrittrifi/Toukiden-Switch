@@ -215,29 +215,6 @@ void set_context(VKContext &context, MemState &mem, VKRenderTarget *rt, const Fe
     if (context.state.features.support_shader_interlock || features.use_mask_bit)
         // Preserve depth/stencil when a mask update splits the scene.
         force_store = true;
-#ifdef SENRAN_PORT
-    {
-        // submit bertahap: depth harus disimpan di akhir tiap bagian supaya bagian berikutnya bisa memuatnya
-        context.senran_split_n = 0;
-        const int limit = switch_config_split_draw();
-        const char *why = limit <= 0 ? "mati di config.ini" : color_surface_fin == nullptr ? "tanpa surface warna" : rt->multisample_mode ? "multisample"
-            : context.state.features.support_shader_interlock ? "shader interlock" : rt->has_macroblock_sync ? "macroblock sync" : context.state.features.enable_memory_mapping ? "memory mapping" : nullptr;
-        context.senran_split_ok = why == nullptr;
-        if (context.senran_split_ok)
-            force_store = true;
-        static bool logged_on = false, logged_off[8] = {};
-        if (why == nullptr && !logged_on) {
-            logged_on = true;
-            std::fprintf(stderr, "[split] aktif: scene dikirim ke GPU tiap %d draw\n", limit);
-        } else if (why != nullptr && limit > 0) {
-            unsigned idx = color_surface_fin == nullptr ? 0 : rt->multisample_mode ? 1 : context.state.features.support_shader_interlock ? 2 : 3;
-            if (!logged_off[idx]) {
-                logged_off[idx] = true;
-                std::fprintf(stderr, "[split] tidak dipakai untuk satu scene: %s\n", why);
-            }
-        }
-    }
-#endif
     context.current_render_pass = context.state.pipeline_cache.retrieve_render_pass(vk_format, force_load, force_store, color_surface_fin == nullptr);
     context.initial_render_pass = context.current_render_pass;
     context.initial_depth_stencil_clear = force_load ? vk::ImageAspectFlags() : vk::ImageAspectFlagBits::eDepth | vk::ImageAspectFlagBits::eStencil;
@@ -271,27 +248,6 @@ namespace senran_gpuprof {
 static void scene_begin(VKContext &c, VKState &state);
 static void scene_end(VKContext &c, VKState &state);
 } // namespace senran_gpuprof
-#endif
-
-#ifdef SENRAN_PORT
-void VKContext::senran_split_scene() {
-    static unsigned total = 0;
-    if (in_renderpass)
-        stop_render_pass();
-    // bagian berikutnya memuat warna dan depth yang sudah ditulis bagian ini
-    current_render_pass = state.pipeline_cache.retrieve_render_pass(current_color_format, true, true, !record.color_surface.data);
-    const SceGxmNotification empty_notification = { Ptr<uint32_t>(0), 0 };
-    // kiriman sebagian tanpa fence: cincin fence per render target dirancang satu fence per scene,
-    // memakai fence tambahan membuat fence yang masih dipakai frame lain terpakai ulang (macet)
-    senran_partial_submit = true;
-    stop_recording(empty_notification, empty_notification, true);
-    senran_partial_submit = false;
-    start_recording();
-    scene_timestamp++;
-    senran_split_n = 0;
-    if (++total % 2000 == 1)
-        std::fprintf(stderr, "[split] %u pemisahan sejauh ini\n", total);
-}
 #endif
 
 void VKContext::start_recording(bool first_in_scene) {
@@ -1030,14 +986,8 @@ void VKContext::stop_recording(const SceGxmNotification &notif1, const SceGxmNot
         render_target->height /= 2;
     }
 
-#ifdef SENRAN_PORT
-    const bool partial_submit = senran_partial_submit;
-#else
-    const bool partial_submit = false;
-#endif
-    vk::Fence fence = partial_submit ? vk::Fence{} : next_fence;
-    if (!partial_submit)
-        next_fence = nullptr;
+    vk::Fence fence = next_fence;
+    next_fence = nullptr;
 
     vk::SubmitInfo submit_info{};
     submit_info.setCommandBuffers(cmdbuffers_to_submit);
@@ -1047,16 +997,11 @@ void VKContext::stop_recording(const SceGxmNotification &notif1, const SceGxmNot
         state.general_queue.submit(submit_info, fence);
     }
     cmdbuffers_to_submit.clear();
-    info_blocks_stale = true;
-    if (partial_submit) {
-        // satu antrean: kiriman terakhir scene (dengan fence) baru selesai setelah kiriman sebagian ini
-        visibility_sync_ranges.clear();
-        return;
-    }
     state.frame().rendered_fences.push_back(fence);
     // the ring buffers (info uniforms in every mode) release this work's data once the fence signals
     if (fence)
         pending_submissions.push_back({ fence, ring_heads() });
+    info_blocks_stale = true;
 
     if (state.features.enable_memory_mapping) {
         // send it to the wait queue

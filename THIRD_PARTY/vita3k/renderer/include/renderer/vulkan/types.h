@@ -388,13 +388,6 @@ struct VKContext : public renderer::Context {
     void end_visibility_query();
     void resolve_visibility_queries();
     void stop_recording(const SceGxmNotification &notif1, const SceGxmNotification &notif2, bool submit = true);
-#ifdef SENRAN_PORT
-    // scene besar dikirim ke GPU bertahap (config scene_split): GPU mulai menggambar sebelum seluruh scene selesai direkam
-    bool senran_split_ok = false;
-    int senran_split_n = 0;
-    bool senran_partial_submit = false;   // kiriman sebagian: tanpa fence (satu fence per scene tetap dipakai kiriman terakhir)
-    void senran_split_scene();
-#endif
 
     // check (when the render target has macroblock set) if we are drawing to another block
     void check_for_macroblock_change(bool is_draw);

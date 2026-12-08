@@ -8,7 +8,6 @@
 #include <cstdio>
 
 extern "C" int switch_config(const char *key);   // switch_setup.c
-extern "C" int switch_config_split_draw(void);   // switch_setup.c: scene_split (0 = mati)
 extern "C" uint64_t hle_delay_ns, hle_delay_calls;
 namespace ngs { extern std::atomic<uint64_t> senran_ngs_wait_ns, senran_ngs_wait_calls, senran_ngs_upd_ns, senran_ngs_upd_calls; }
 extern "C" void hle_delay_report(double frames);   // hle_kernel.c: total jeda DelayThread semua thread game
