@@ -36,7 +36,6 @@ static struct { const char *key; int value, group; const char *note; } config[] 
     { "parallel", 1, PERFORMANCE, "game boleh mendahului renderer satu scene (tumpang tindih CPU dan GPU); matikan bila tampilan salah" },
     { "scene_stream", 1, PERFORMANCE, "kirim scene ke renderer bertahap tiap 96 draw (renderer mulai lebih awal); matikan bila tampilan salah" },
     { "async_pipeline", 1, PERFORMANCE, "Vulkan: kompilasi pipeline di latar (tanpa tersendat; objek baru bisa telat tampil beberapa frame)" },
-    { "frame_poll", 1, PERFORMANCE, "pembatas frame game memeriksa kesiapan frame tiap ±2 ms, bukan tiap vblank (16,7 ms); matikan bila game terasa terlalu cepat/lambat" },
     { "hash_hemat", 1, PERFORMANCE, "tekstur besar yang tidak berubah diperiksa tiap 4 frame saja; matikan bila ada tekstur yang salah tampil" },
     { "perf_report", 1, PERFORMANCE, "Vulkan: log [perf] tiap 600 frame (fps, draw, tunggu fence) + catat lonjakan > 70 ms" },
     { "profil_pc", 0, DIAGNOSTICS, "sampel PC tiap 2 ms ([prof]); memperlambat game, hanya untuk analisis performa" },
@@ -241,8 +240,6 @@ static void load_config(void) {
     } else {
         unsetenv("SENRAN_CHEAT_MONEY");
     }
-    if (switch_config("frame_poll")) setenv("SENRAN_FRAME_POLL", "1", 1);
-    else unsetenv("SENRAN_FRAME_POLL");
     fprintf(stderr, "[config] no_craft_material=%s\n", no_craft_material ? "true" : "false");
     if (no_craft_material) setenv("SENRAN_CHEAT_NOMATERIAL", "1", 1);
     else unsetenv("SENRAN_CHEAT_NOMATERIAL");
