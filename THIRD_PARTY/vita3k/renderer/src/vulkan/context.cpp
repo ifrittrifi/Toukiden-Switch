@@ -409,6 +409,9 @@ bool ts_supported(VKState &state) { return check(state); }
 // composite layar (awal, akhir) dalam tick GPU; dibaca saat image swapchain dipakai ulang
 void note_composite(uint64_t t0, uint64_t t1) { comp_ring[comp_n++ % 128] = { t0, t1 }; }
 
+static void draw_sample_begin(VKContext &c, VKState &state);
+static void draw_baseline(VKContext &c, VKState &state);
+static void draw_sample_collect(VKState &state);
 static void scene_begin(VKContext &c, VKState &state) {
     if (!check(state))
         return;
@@ -423,6 +426,8 @@ static void scene_begin(VKContext &c, VKState &state) {
         return;
     if (s.scenes == 0)
         c.prerender_cmd.resetQueryPool(s.pool, 0, 2 * MAXP + 2 * MAXS);
+    if (s.scenes == 0)
+        draw_sample_begin(c, state);
     c.prerender_cmd.writeTimestamp(vk::PipelineStageFlagBits::eTopOfPipe, s.pool, 2 * MAXP + 2 * s.scenes);
     s.scene_open = true;
 }
@@ -444,6 +449,7 @@ static void pass_begin(VKContext &c, VKState &state, uint32_t w, uint32_t h) {
         return;
     if (!s.pool || !s.scene_open)
         return;
+    draw_baseline(c, state);
     c.render_cmd.writeTimestamp(vk::PipelineStageFlagBits::eTopOfPipe, s.pool, s.used * 2);
     s.w[s.used] = w;
     s.h[s.used] = h;
@@ -461,6 +467,94 @@ static void pass_end(VKContext &c, VKState &state) {
     s.open = false;
 }
 
+// Sampel waktu GPU per draw (satu frame tiap 600): timestamp setelah tiap draw, dikelompokkan per hash shader fragment.
+constexpr uint32_t MAXD = 1024;
+static vk::QueryPool dpool;
+static bool d_active = false, d_done = false;
+static uint32_t d_slot = 0, d_n = 0;
+static uint32_t d_vh[MAXD], d_fh[MAXD];
+static uint64_t d_frame_counter = 0;
+
+static void draw_sample_begin(VKContext &c, VKState &state) {
+    if (d_active)
+        return;
+    if (++d_frame_counter % 600 != 300)
+        return;
+    if (!dpool) {
+        const vk::QueryPoolCreateInfo info{ .queryType = vk::QueryType::eTimestamp, .queryCount = MAXD };
+        dpool = state.device.createQueryPool(info);
+    }
+    c.prerender_cmd.resetQueryPool(dpool, 0, MAXD);
+    d_active = true;
+    d_slot = state.current_frame_idx;
+    d_n = 0;
+}
+
+// baseline di awal pass (vh = fh = 0) agar draw pertama punya titik awal
+static void draw_baseline(VKContext &c, VKState &state) {
+    if (!d_active || d_slot != state.current_frame_idx || d_n >= MAXD)
+        return;
+    c.render_cmd.writeTimestamp(vk::PipelineStageFlagBits::eBottomOfPipe, dpool, d_n);
+    d_vh[d_n] = 0;
+    d_fh[d_n] = 0;
+    d_n++;
+}
+
+void draw_note(VKContext &c, VKState &state, uint32_t vh, uint32_t fh) {
+    if (!d_active || d_slot != state.current_frame_idx || d_n >= MAXD)
+        return;
+    c.render_cmd.writeTimestamp(vk::PipelineStageFlagBits::eBottomOfPipe, dpool, d_n);
+    d_vh[d_n] = vh;
+    d_fh[d_n] = fh;
+    d_n++;
+}
+
+// dipanggil dari collect() saat slot sampel sudah selesai di GPU
+static void draw_sample_collect(VKState &state) {
+    if (!d_active || d_slot != state.current_frame_idx)
+        return;
+    d_active = false;
+    if (d_n < 2)
+        return;
+    static uint64_t ts[MAXD];
+    if (state.device.getQueryPoolResults(dpool, 0, d_n, sizeof(uint64_t) * d_n, ts, 8, vk::QueryResultFlagBits::e64) != vk::Result::eSuccess)
+        return;
+    struct Row { uint32_t fh; uint64_t ns; uint32_t n; };
+    static Row rows[64];
+    unsigned nr = 0;
+    uint64_t total = 0;
+    for (uint32_t i = 1; i < d_n; i++) {
+        if (d_fh[i] == 0 || ts[i] < ts[i - 1])
+            continue;
+        const uint64_t ns = static_cast<uint64_t>(double(ts[i] - ts[i - 1]) * period);
+        if (ns > 100000000ull)
+            continue;
+        total += ns;
+        unsigned k = 0;
+        while (k < nr && rows[k].fh != d_fh[i])
+            k++;
+        if (k == nr) {
+            if (nr == 64)
+                continue;
+            rows[nr++] = { d_fh[i], 0, 0 };
+        }
+        rows[k].ns += ns;
+        rows[k].n++;
+    }
+    char line[900];
+    int n = std::snprintf(line, sizeof line, "[gpu-draw] satu frame, %u draw, total %.1f ms (awalan hash fragment: ms/jumlah draw):", d_n, double(total) / 1e6);
+    for (int top = 0; top < 10 && n < 800; top++) {
+        unsigned b = nr;
+        for (unsigned k = 0; k < nr; k++)
+            if (rows[k].ns && (b == nr || rows[k].ns > rows[b].ns)) b = k;
+        if (b == nr)
+            break;
+        n += std::snprintf(line + n, sizeof line - n, " %08x=%.1f/%u", rows[b].fh, double(rows[b].ns) / 1e6, rows[b].n);
+        rows[b].ns = 0;
+    }
+    std::fprintf(stderr, "%s\n", line);
+}
+
 // frame slot yang dipakai ulang sudah selesai di GPU (fence ditunggu): ambil hasilnya
 struct LastPass { uint32_t w, h, draws; float ms; };
 static LastPass last_pass[24];
@@ -468,6 +562,7 @@ static uint32_t last_n = 0;
 static void collect(VKState &state) {
     if (supported <= 0)
         return;
+    draw_sample_collect(state);
     Slot &s = slots[state.current_frame_idx];
     if (s.scenes == 0 || s.scene_open || !s.pool) {
         s.used = 0; s.scenes = 0; s.scene_open = false;

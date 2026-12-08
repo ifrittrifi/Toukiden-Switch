@@ -36,7 +36,15 @@
 extern "C" int switch_config(const char *key);   // switch_setup.c
 #endif
 
+#ifdef SENRAN_PORT
+#include <cstring>
+#endif
 namespace renderer::vulkan {
+#ifdef SENRAN_PORT
+namespace senran_gpuprof {
+void draw_note(VKContext &c, VKState &state, uint32_t vh, uint32_t fh);
+} // namespace senran_gpuprof
+#endif
 
 void set_uniform_buffer(VKContext &context, MemState &mem, const ShaderProgram *program, const bool vertex_shader, const int block_num, const int size, Ptr<uint8_t> data) {
     auto offset = program->uniform_buffer_data_offsets.at(block_num);
@@ -782,6 +790,16 @@ void draw(VKContext &context, SceGxmPrimitiveType type, SceGxmIndexFormat format
         context.render_cmd.drawIndexed(count, instance_count, 0, base_vertex, 0);
     }
 #ifdef SENRAN_PORT
+    {
+        const auto &vh = vert_render_data->hash;
+        const auto &fhh = frag_render_data->hash;
+        uint32_t v32, f32;
+        std::memcpy(&v32, vh.data(), 4);
+        std::memcpy(&f32, fhh.data(), 4);
+        v32 = __builtin_bswap32(v32);
+        f32 = __builtin_bswap32(f32);   // urutan sama dengan teks hex di nama berkas .spv
+        senran_gpuprof::draw_note(context, context.state, v32, f32 ? f32 : 1u);
+    }
     if (shadow_caster)
         context.render_cmd.setScissor(0, context.scissor);
 #endif
