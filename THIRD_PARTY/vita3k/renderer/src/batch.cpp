@@ -239,7 +239,7 @@ static size_t process_batches_until_display(renderer::State &state, const Featur
             if (state.context == nullptr)
                 return batches_processed;
 
-#if defined(SENRAN_PORT) && defined(__SWITCH__)
+#if defined(SENRAN_PORT)
             // Port: pra-kompilasi tidak lagi menahan startup. Satu pasangan shader disusun tiap antrean game kosong
             // (game sedang menghitung/memuat), lalu loop lanjut agar perintah yang masuk tetap segera diproses.
             if (state.precompile_requested && !state.precompile_complete.load(std::memory_order_relaxed)) {
@@ -313,7 +313,7 @@ static void render_loop(renderer::State &state, DisplayState &display, GxmState 
 #if defined(SENRAN_PORT) && defined(__SWITCH__)
     switch_spread_thread("renderer", 1);
 #endif
-#if defined(SENRAN_PORT) && defined(__SWITCH__)
+#if defined(SENRAN_PORT)
     if (false) {   // diganti penyusunan di latar (process_batches_until_display)
 #else
     if (state.precompile_requested) {

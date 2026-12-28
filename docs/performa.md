@@ -142,3 +142,13 @@ Cek di log: `Cache shader: dimuat (N entri)` pada pembukaan kedua.
 - Layar hitam setelah loading pada log itu: cache versi 20 (dari cabang optimasi-cpu) ditolak, ~180 shader dibuat ulang.
 - Sentakan 250-300 ms tiap ~602 frame berasal dari penulisan `[gpu-biaya]` baris demi baris ke SD; sekarang ditulis sekali.
 - Efek ke fps Switch belum diukur.
+
+### Layar hitam setelah loading
+
+- Simulasi per frame (`SIM_TERANG=<detik>`): layar hitam bawaan game di peralihan ke desa hanya 4 frame. Sisanya frame pertama desa yang macet.
+- Log Switch pembukaan kedua (cache lengkap, commit 1197455): satu frame 597 ms; frame yang sama di simulasi membuat 18 pipeline.
+- Tiap pipeline menulis lalu menghapus `vk_pending.txt` di SD walau sudah tersimpan di cache. Sekarang hanya untuk pipeline yang belum pernah selesai dibuat
+  atau yang shadernya baru dibuat ulang. Perlindungan daftar hitam untuk pipeline baru tetap ada.
+- Berkas shader disiapkan di sela frame logo dan menu (`pra-kompilasi selesai di latar`), bukan dibaca dari SD saat masuk peta.
+- LONJAKAN hanya mencetak satu dari sentakan yang berdekatan. Jumlah sebenarnya sekarang ada di baris `[lonjakan]`, dengan rincian pipeline/shader/tekstur.
+- Biaya tulis SD per pipeline tidak bisa diukur di simulasi; efeknya di Switch belum terbukti.

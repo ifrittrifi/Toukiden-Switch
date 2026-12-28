@@ -16,6 +16,7 @@
 // 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
 #ifdef SENRAN_PORT
+#include <set>
 #include <senran_perf.h>
 #endif
 #include <renderer/vulkan/pipeline_cache.h>
@@ -387,8 +388,9 @@ void PipelineCache::save_pipeline_cache(bool background) {
     }
     std::vector<uint64_t> pipeline_hashes;
     pipeline_hashes.reserve(pipelines.size());
-    for (auto &[hash, _] : pipelines)
-        pipeline_hashes.push_back(hash);
+    for (auto &[hash, pipeline] : pipelines)
+        if (pipeline != std::bit_cast<vk::Pipeline, uint64_t>(~0ULL)) // yang masih disusun belum terbukti aman
+            pipeline_hashes.push_back(hash);
 
     auto write_files = [this, shader_cache_copy = std::move(shader_cache_copy), pipeline_hashes = std::move(pipeline_hashes)]() mutable {
         try {
@@ -556,6 +558,14 @@ static vk::PipelineColorBlendAttachmentState alpha_to_red_blending(vk::PipelineC
     return s;
 }
 
+// shader yang dibuat ulang pada sesi ini (tidak berasal dari cache)
+static std::mutex generated_mutex;
+static std::set<Sha256Hash> generated_shaders;
+[[maybe_unused]] static bool generated_now(const Sha256Hash &hash) {
+    std::lock_guard<std::mutex> guard(generated_mutex);
+    return generated_shaders.contains(hash);
+}
+
 static bool manifest_lists(VKState &state, std::mutex &shaders_mutex, const Sha256Hash &hash) {
     std::lock_guard<std::mutex> guard(shaders_mutex);
     return std::ranges::any_of(state.shaders_cache_hashs, [&hash](const ShadersHash &entry) {
@@ -564,6 +574,10 @@ static bool manifest_lists(VKState &state, std::mutex &shaders_mutex, const Sha2
 }
 
 vk::PipelineShaderStageCreateInfo PipelineCache::retrieve_shader(const SceGxmProgram *program, const Sha256Hash &hash, bool is_vertex, bool maskupdate, MemState &mem, const shader::Hints &hints, bool is_srgb) {
+    struct Timer { // rincian LONJAKAN
+        std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+        ~Timer() { senran_perf::spirv_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count(); }
+    } timer;
     const vk::ShaderModule shader_compiling = std::bit_cast<vk::ShaderModule>(~0ULL);
     const bool masked_fetch = !is_vertex && hints.masked_framebuffer_fetch;
     // varian shader terpisah (seperti masked fetch): tidak masuk daftar cache shader biasa
@@ -616,6 +630,10 @@ vk::PipelineShaderStageCreateInfo PipelineCache::retrieve_shader(const SceGxmPro
     const std::string hash_text = hex_string(hash);
 
     LOG_INFO("Generating vulkan spv shader {}", hash_text);
+    if (!variant) { // varian selalu lewat sini tetapi dibaca dari berkas; varian baru berarti pipeline baru, yang tetap diberi penanda
+        std::lock_guard<std::mutex> guard(generated_mutex);
+        generated_shaders.insert(hash);
+    }
     const std::string shader_version = fmt::format("vk{}", shader::CURRENT_VERSION);
 
     auto features = state.features;
@@ -988,7 +1006,7 @@ static vk::StencilOpState convert_op_state(const GxmStencilStateOp &state) {
     };
 }
 
-vk::Pipeline PipelineCache::compile_pipeline(SceGxmPrimitiveType type, vk::RenderPass render_pass, const SceGxmVertexProgram &vertex_program_gxm, const SceGxmFragmentProgram &fragment_program_gxm, const GxmRecordState &record, const shader::Hints &hints, MemState &mem) {
+vk::Pipeline PipelineCache::compile_pipeline(SceGxmPrimitiveType type, vk::RenderPass render_pass, const SceGxmVertexProgram &vertex_program_gxm, const SceGxmFragmentProgram &fragment_program_gxm, const GxmRecordState &record, const shader::Hints &hints, MemState &mem, bool known_good) {
     const VertexProgram &vertex_program = *vertex_program_gxm.renderer_data;
     const SceGxmProgram *gxm_fragment_shader = fragment_program_gxm.program.get(mem);
     const VKFragmentProgram &fragment_program = *reinterpret_cast<VKFragmentProgram *>(
@@ -1188,16 +1206,23 @@ vk::Pipeline PipelineCache::compile_pipeline(SceGxmPrimitiveType type, vk::Rende
             LOG_WARN("Vulkan: pipeline dilewati (daftar hitam) {}", pair_key);
             return nullptr;
         }
-        if (FILE *pf = std::fopen(pend_path.c_str(), "w")) {
+        // Pipeline yang sudah pernah selesai dibuat (tercatat di cache, shadernya tidak dibuat ulang sesi ini) tidak perlu penanda:
+        // membuat lalu menghapus berkas di SD untuk ratusan pipeline membuat layar hitam lama saat masuk peta.
+        known_good = known_good && !generated_now(vertex_program.hash) && (is_fragment_disabled || !generated_now(fragment_program.hash));
+        if (known_good) {
+        } else if (FILE *pf = std::fopen(pend_path.c_str(), "w")) {
             std::fprintf(pf, "%s\n", pair_key.c_str());
             std::fflush(pf);
             std::fclose(pf);
         }
     }
 #endif
+    const auto pipe_t0 = std::chrono::steady_clock::now();
     const auto result = state.device.createGraphicsPipeline(pipeline_cache, pipeline_info);
+    senran_perf::pipe_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - pipe_t0).count();
+    senran_perf::pipe_count++;
 #ifdef __SWITCH__
-    {
+    if (!known_good) {
         const char *cache_env = std::getenv("SENRAN_CACHE");
         std::remove((std::string(cache_env ? cache_env : ".") + "/vk_pending.txt").c_str());
     }
@@ -1295,7 +1320,7 @@ vk::Pipeline PipelineCache::retrieve_pipeline(VKContext &context, SceGxmPrimitiv
         return nullptr;
     } else {
         // can't wait, compile it right now
-        vk::Pipeline result = compile_pipeline(type, render_pass, vertex_program_gxm, fragment_program_gxm, record, context.shader_hints, mem);
+        vk::Pipeline result = compile_pipeline(type, render_pass, vertex_program_gxm, fragment_program_gxm, record, context.shader_hints, mem, already_in_cache);
 
         const auto time_s = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
         // port: jadwalkan simpan 15 detik setelah kompilasi PERTAMA yang belum tersimpan; jangan diundur tiap kompilasi baru,
@@ -1314,15 +1339,14 @@ vk::Pipeline PipelineCache::retrieve_pipeline(VKContext &context, SceGxmPrimitiv
 
 vk::ShaderModule PipelineCache::precompile_shader(const Sha256Hash &hash, bool search_first) {
     if (search_first) {
-        // happens while loading the thread, no parallel access so no need for a mutex
+        // port: berjalan di sela frame, bisa bersamaan dengan thread penyusun pipeline
+        std::lock_guard<std::mutex> guard(shaders_mutex);
         auto it = shaders.find(hash);
         if (it != shaders.end())
             return it->second;
     }
 
-    if (!fs::exists(state.shaders_path) || fs::is_empty(state.shaders_path))
-        return nullptr;
-
+    // port: tidak memeriksa folder dulu (membuka folder SD tiap shader); berkas yang tidak ada menghasilkan sumber kosong
     if (!manifest_lists(state, shaders_mutex, hash))
         return nullptr;
 

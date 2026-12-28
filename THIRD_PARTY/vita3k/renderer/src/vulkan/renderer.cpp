@@ -1867,7 +1867,9 @@ void VKState::precompile_shader(const ShadersHash &hash) {
     }
 
     programs_count_pre_compiled++;
+#ifndef SENRAN_PORT // satu baris log per shader berarti satu tulisan SD per shader
     LOG_INFO("Program Compiled {}/{}", programs_count_pre_compiled, shaders_cache_hashs.size());
+#endif
 }
 
 void VKState::preclose_action() {

@@ -314,6 +314,9 @@ extern "C" int compat_gxm_init(void) {
         } else {
             const bool loaded = renderer::get_shaders_cache_hashs(*g_env->renderer);
             LOG_INFO("Cache shader: {} ({} entri)", loaded ? "dimuat" : "belum ada", g_env->renderer->shaders_cache_hashs.size());
+            // berkas shader dibaca dari SD di sela frame logo dan menu, bukan sekaligus saat masuk peta
+            g_env->renderer->precompile_queue = g_env->renderer->shaders_cache_hashs;
+            g_env->renderer->precompile_requested = loaded;
         }
         // ditulis sesudah pemuatan: pemuatan menghapus folder kalau fitur GPU berbeda
         fs::create_directories(g_env->renderer->shaders_path, ec);
