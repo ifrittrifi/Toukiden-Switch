@@ -528,6 +528,17 @@ static spv::Function *make_fetch_memory_func_for_array(spv::Builder &b, spv::Id 
     spv::Id zero_cst = b.makeIntConstant(0);
 
     spv::Id addr = fetch_func->getParamId(0);
+
+    // Port: alamat kelipatan 4 (rem = 0) tidak perlu kata kedua maupun geseran; nilainya persis kata itu sendiri.
+    {
+        const spv::Id low = b.createBinOp(spv::OpBitwiseAnd, type_i32, addr, b.makeIntConstant(3));
+        spv::Builder::If whole(b.createBinOp(spv::OpIEqual, b.makeBoolType(), low, zero_cst), spv::SelectionControlMaskNone, b);
+        const spv::Id row = b.createBinOp(spv::OpShiftRightArithmetic, type_i32, addr, four_cst);
+        const spv::Id word = b.createBinOp(spv::OpBitwiseAnd, type_i32, b.createBinOp(spv::OpShiftRightArithmetic, type_i32, addr, b.makeIntConstant(2)), b.makeIntConstant(3));
+        b.makeReturn(false, b.createLoad(utils::create_access_chain(b, spv::StorageClassStorageBuffer, buffer_container, { b.makeIntConstant(info.index_in_container), row, word }), spv::NoPrecision));
+        whole.makeEndIf();
+    }
+
     spv::Id base_vector = b.createBinOp(spv::OpSDiv, type_i32, addr, sixteen_cst);
     spv::Id base_left = b.createBinOp(spv::OpSRem, type_i32, addr, sixteen_cst);
     spv::Id base_offset = b.createBinOp(spv::OpSDiv, type_i32, base_left, four_cst);
@@ -574,9 +585,9 @@ static spv::Function *make_fetch_memory_func(spv::Builder &b, const SpirvShaderP
     spv::Block *func_block;
     spv::Block *last_build_point = b.getBuildPoint();
 
-    spv::Function *fetch_func = b.makeFunctionEntry(spv::NoPrecision, type_f32, "fetchMemory", spv::LinkageTypeMax, { type_i32 },
+    spv::Function *fetch_func = b.makeFunctionEntry(spv::NoPrecision, type_f32, "fetchMemoryWord", spv::LinkageTypeMax, { type_i32 },
         {}, &func_block);
-    b.setupFunctionDebugInfo(fetch_func, "fetchMemory", { type_i32 }, { "addr" });
+    b.setupFunctionDebugInfo(fetch_func, "fetchMemoryWord", { type_i32 }, { "addr" });
 
     spv::Id addr = fetch_func->getParamId(0);
 
@@ -622,6 +633,49 @@ spv::Id fetch_memory(spv::Builder &b, const SpirvShaderParameters &params, Spirv
     }
 
     return b.createFunctionCall(utils.fetch_memory, { addr });
+}
+
+// Port: empat kata berurutan sekaligus. fetch_memory memakai dua load, geseran, dan cabang untuk TIAP kata; shader tokoh (matriks
+// tulang) memanggilnya 48-216 kali per titik. Baris yang rata 16 byte dan seluruhnya di dalam satu buffer cukup satu load vec4.
+// Selain itu jalur lama dipakai per kata, sehingga nilainya selalu sama.
+static spv::Function *make_fetch_memory_row_func(spv::Builder &b, const SpirvShaderParameters &params, SpirvUtilFunctions &utils) {
+    const spv::Id type_i32 = b.makeIntType(32);
+    const spv::Id type_bool = b.makeBoolType();
+    const spv::Id type_vec4 = b.makeVectorType(b.makeFloatType(32), 4);
+
+    spv::Block *func_block;
+    spv::Block *last_build_point = b.getBuildPoint();
+    spv::Function *func = b.makeFunctionEntry(spv::NoPrecision, type_vec4, "fetchMemoryRow", spv::LinkageTypeMax, { type_i32 }, {}, &func_block);
+    b.setupFunctionDebugInfo(func, "fetchMemoryRow", { type_i32 }, { "addr" });
+    const spv::Id addr = func->getParamId(0);
+
+    for (const auto &[index, info] : params.buffers) {
+        if (info.size < 16)
+            continue;
+        const spv::Id rel = b.createBinOp(spv::OpISub, type_i32, addr, b.makeIntConstant(info.base));
+        const spv::Id ge = b.createBinOp(spv::OpSGreaterThanEqual, type_bool, rel, b.makeIntConstant(0));
+        const spv::Id le = b.createBinOp(spv::OpSLessThanEqual, type_bool, rel, b.makeIntConstant(static_cast<int>(info.size) - 16));
+        const spv::Id low = b.createBinOp(spv::OpBitwiseAnd, type_i32, rel, b.makeIntConstant(15));
+        const spv::Id aligned = b.createBinOp(spv::OpIEqual, type_bool, low, b.makeIntConstant(0));
+        const spv::Id ok = b.createBinOp(spv::OpLogicalAnd, type_bool, b.createBinOp(spv::OpLogicalAnd, type_bool, ge, le), aligned);
+        spv::Builder::If direct(ok, spv::SelectionControlMaskNone, b);
+        const spv::Id row = b.createBinOp(spv::OpShiftRightArithmetic, type_i32, rel, b.makeIntConstant(4));
+        b.makeReturn(false, b.createLoad(utils::create_access_chain(b, spv::StorageClassStorageBuffer, params.buffer_container, { b.makeIntConstant(info.index_in_container), row }), spv::NoPrecision));
+        direct.makeEndIf();
+    }
+
+    std::vector<spv::Id> words;
+    for (int i = 0; i < 4; i++)
+        words.push_back(fetch_memory(b, params, utils, b.createBinOp(spv::OpIAdd, type_i32, addr, b.makeIntConstant(4 * i))));
+    b.makeReturn(false, b.createCompositeConstruct(type_vec4, words));
+    b.setBuildPoint(last_build_point);
+    return func;
+}
+
+spv::Id fetch_memory_row(spv::Builder &b, const SpirvShaderParameters &params, SpirvUtilFunctions &utils, spv::Id addr) {
+    if (!utils.fetch_memory_row)
+        utils.fetch_memory_row = make_fetch_memory_row_func(b, params, utils);
+    return b.createFunctionCall(utils.fetch_memory_row, { addr });
 }
 
 static spv::Id make_or_get_buffer_ptr(spv::Builder &b, shader::usse::utils::SpirvUtilFunctions &utils, int nb_components, int stride = 16, bool is_write = false) {

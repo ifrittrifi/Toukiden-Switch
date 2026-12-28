@@ -15,6 +15,7 @@
 // with this program; if not, write to the Free Software Foundation, Inc.,
 // 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
+#include <string_view>
 #include <renderer/shaders.h>
 
 #include <renderer/vulkan/state.h>
@@ -144,6 +145,11 @@ static bool load_shader(const fs::path &shader_name, char **destination, std::si
 // berkas cache bisa terpotong (game ditutup saat menulis): hanya terima SPIR-V yang berawalan benar
 static void drop_invalid_spirv(std::vector<uint32_t> &source) {
     if (source.size() < 5 || source[0] != 0x07230203u)
+        source.clear();
+    // Port: shader lama yang membaca buffer per kata dibuat ulang (penerjemah baru menamai fungsinya fetchMemoryWord/fetchMemoryRow).
+    // Hanya shader itu yang terkena; versi cache tidak dinaikkan supaya shader lain tidak ikut dibuat ulang.
+    static constexpr std::string_view old_fetch("fetchMemory\0", 12);
+    if (!source.empty() && std::string_view(reinterpret_cast<const char *>(source.data()), source.size() * 4).find(old_fetch) != std::string_view::npos)
         source.clear();
 }
 

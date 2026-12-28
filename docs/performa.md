@@ -131,3 +131,14 @@ Cek di log: `Cache shader: dimuat (N entri)` pada pembukaan kedua.
   matriks x titik. Terlewati 47-49 draw per frame dari ~455. Uji: 3.123 draw yang ditandai, 0 yang punya piksel; gambar sama dengan sebelumnya.
 - Efek ke fps Switch belum diukur. Baris log baru `[luar-layar]` dan `[gpu-biaya]` (waktu, indeks, piksel per shader) dipakai untuk itu.
 - Tersisa: draw yang tertutup benda lain, shader terrain/air/bertulang, dan lapisan piksel opaque berulang.
+
+### Log Switch commit 1197455 (desa, GPU ~40 ms/frame) dan perbaikan shader tokoh
+
+- Minimal 14,6 dari 40 ms GPU jatuh ke draw yang vertex shadernya memakai `fetchMemory` (matriks tulang). Contoh `0d34bf8e`: 12,5 ms untuk 25 ribu piksel;
+  36 draw di antaranya tanpa piksel sama sekali tetapi memakan 5 ms, jadi biayanya di vertex.
+- Sebab: penerjemah shader membaca buffer per kata dengan dua load, geseran, dan cabang (48-108 kata per titik). Sekarang satu load vec4 per baris
+  (12-31 per titik). 12 dari 12 shader yang memakainya: 20.000 titik acak, 0 beda bit, 0 kali jatuh ke jalur lama.
+- Versi cache tetap 18. Hanya shader yang memuat fungsi lama dibuat ulang.
+- Layar hitam setelah loading pada log itu: cache versi 20 (dari cabang optimasi-cpu) ditolak, ~180 shader dibuat ulang.
+- Sentakan 250-300 ms tiap ~602 frame berasal dari penulisan `[gpu-biaya]` baris demi baris ke SD; sekarang ditulis sekali.
+- Efek ke fps Switch belum diukur.

@@ -763,7 +763,18 @@ bool USSETranslatorVisitor::vldst(
             return true;
         }
 
-        for (int i = 0; i < total_bytes_fo_fetch / 4; ++i) {
+        const int words = total_bytes_fo_fetch / 4;
+        int first = 0;
+        // sisa 2-3 kata juga lewat satu baris; kata yang tidak diminta dibuang
+        for (; first + 2 <= words; first += 4) {
+            spv::Id offset = m_b.createBinOp(spv::OpIAdd, m_b.makeIntType(32), base, m_b.makeIntConstant(4 * first));
+            spv::Id row = utils::fetch_memory_row(m_b, m_spirv_params, m_util_funcs, offset);
+            for (int c = 0; c < 4 && first + c < words; c++) {
+                store(to_store, m_b.createCompositeExtract(row, m_b.makeFloatType(32), c), 0b1);
+                to_store.num += 1;
+            }
+        }
+        for (int i = first; i < words; ++i) {
             spv::Id offset = m_b.createBinOp(spv::OpIAdd, m_b.makeIntType(32), base, m_b.makeIntConstant(4 * i));
             spv::Id src = utils::fetch_memory(m_b, m_spirv_params, m_util_funcs, offset);
             store(to_store, src, 0b1);

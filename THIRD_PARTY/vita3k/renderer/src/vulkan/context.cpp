@@ -15,6 +15,7 @@
 // with this program; if not, write to the Free Software Foundation, Inc.,
 // 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
+#include <string>
 #include <renderer/vulkan/types.h>
 
 #include <renderer/vulkan/functions.h>
@@ -581,17 +582,23 @@ static void draw_sample_collect(VKState &state) {
     }
     if (has_px) {
         // waktu, indeks, dan piksel per shader: dari sini terlihat biaya per vertex, per piksel, atau per draw
+        // disusun dulu lalu ditulis sekali: tiap fprintf ke SD memakan milidetik dan ~70 baris membuat sentakan 250-300 ms
+        std::string out;
+        char row[256];
         uint64_t all_idx = 0, all_px = 0, all_zero_ns = 0, all_zero = 0;
         for (unsigned k = 0; k < nr; k++) {
             all_idx += rows[k].idx;
             all_px += rows[k].px;
             all_zero_ns += rows[k].ns_zero;
             all_zero += rows[k].n_zero;
-            std::fprintf(stderr, "[gpu-biaya] %08x ms=%.2f draw=%u indeks=%llu piksel=%llu | tanpa-piksel: draw=%u ms=%.2f\n", rows[k].fh, double(rows[k].ns) / 1e6,
+            std::snprintf(row, sizeof row, "[gpu-biaya] %08x ms=%.2f draw=%u indeks=%llu piksel=%llu | tanpa-piksel: draw=%u ms=%.2f\n", rows[k].fh, double(rows[k].ns) / 1e6,
                 rows[k].n, (unsigned long long)rows[k].idx, (unsigned long long)rows[k].px, rows[k].n_zero, double(rows[k].ns_zero) / 1e6);
+            out += row;
         }
-        std::fprintf(stderr, "[gpu-biaya] jumlah ms=%.2f draw=%u indeks=%llu piksel=%llu | tanpa-piksel: draw=%llu ms=%.2f\n", double(total) / 1e6, d_n,
+        std::snprintf(row, sizeof row, "[gpu-biaya] jumlah ms=%.2f draw=%u indeks=%llu piksel=%llu | tanpa-piksel: draw=%llu ms=%.2f\n", double(total) / 1e6, d_n,
             (unsigned long long)all_idx, (unsigned long long)all_px, (unsigned long long)all_zero, double(all_zero_ns) / 1e6);
+        out += row;
+        std::fwrite(out.data(), 1, out.size(), stderr);
     }
     char line[900];
     int n = std::snprintf(line, sizeof line, "[gpu-draw] satu frame, %u draw, total %.1f ms (awalan hash fragment: ms/jumlah draw):", d_n, double(total) / 1e6);
