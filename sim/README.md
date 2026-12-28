@@ -8,3 +8,9 @@ GPU diganti driver perangkat lunak (SwiftShader). `host.cpp` = Switch tiruan, `l
 - Data game tidak disimpan di repo ini.
 
 Batas: fps di sini bukan fps Switch. Yang bisa dipakai: beban kerja per frame, bug logika, gambar, dan perbandingan dua versi kode.
+
+## Alat tambahan
+
+- `ukur_draw.cpp`: `SIM_UKUR=<csv>` mencatat piksel tiap draw. `SIM_TANPA_DEPTH=1`: 0 piksel berarti di luar layar.
+  `SIM_CULL_UJI=1`: draw yang akan dilewati tetap digambar dan ditandai, untuk membuktikan pikselnya nol.
+- `periksa_shader.py`: membuktikan posisi vertex shader = matriks x vtxPos dengan 3.000 masukan acak (perlu dekompiler SPIR-V dan `sh.h` lokal).

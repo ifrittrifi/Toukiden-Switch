@@ -2597,6 +2597,9 @@ EXPORT(int, sceGxmDisplayQueueFinish) {
     return 0;
 }
 
+#ifdef SENRAN_PORT
+#include <offscreen_cull.h>
+#endif
 static void gxmSetUniformBuffers(renderer::State &state, GxmState &gxm, SceGxmContext *context, const SceGxmProgram &program, std::span<UniformBuffer> buffers, const UniformBufferSizes &sizes, const MemState &mem) {
     for (size_t i = 0; i < buffers.size(); i++) {
         if (!buffers[i] || sizes.at(i) == 0) {
@@ -2699,6 +2702,45 @@ static int gxmDrawElementGeneral(EmuEnvState &emuenv, const char *export_name, c
 
     const void *indices_ptr = indexData.get(emuenv.mem);
 
+#ifdef SENRAN_PORT
+    // benda yang seluruhnya di luar layar tidak dikirim ke renderer (config.ini offscreen_cull)
+#ifdef SENRAN_SIM
+    uint32_t sim_marked = 0;
+#endif
+    static const bool cull_enabled = switch_config("offscreen_cull") != 0;
+    if (cull_enabled && instanceCount == 1 && context->state.type == SCE_GXM_CONTEXT_TYPE_IMMEDIATE && context->state.viewport.enable == SCE_GXM_VIEWPORT_ENABLED
+        && (primType == SCE_GXM_PRIMITIVE_TRIANGLES || primType == SCE_GXM_PRIMITIVE_TRIANGLE_STRIP || primType == SCE_GXM_PRIMITIVE_TRIANGLE_FAN)
+        && gxm_vertex_program.renderer_data->uniform_buffer_sizes[0] >= 16 && context->state.vertex_uniform_buffers[0]) {
+        uint64_t hash;
+        std::memcpy(&hash, gxm_vertex_program.renderer_data->hash.data(), 8);
+        const uint8_t *streams[SCE_GXM_MAX_VERTEX_STREAMS];
+        for (size_t i = 0; i < SCE_GXM_MAX_VERTEX_STREAMS; i++)
+            streams[i] = context->state.stream_data[i].cast<const uint8_t>().get(emuenv.mem);
+        if (offscreen_cull::skip(__builtin_bswap64(hash), gxm_vertex_program, streams, context->state.vertex_uniform_buffers[0].cast<const float>().get(emuenv.mem),
+                indices_ptr, indexCount, actual_index_type != SCE_GXM_INDEX_FORMAT_U16, base_vertex)) {
+#ifdef SENRAN_SIM
+            // uji: draw yang seharusnya dilewati tetap digambar tetapi ditandai, supaya jumlah pikselnya bisa dibuktikan nol
+            static const bool prove = std::getenv("SIM_CULL_UJI") != nullptr;
+            if (prove)
+                sim_marked = 0x40000000u;
+            else
+#endif
+            {
+            // draw ini tetap menghabiskan ruang uniform yang sudah dipesan, sama seperti draw biasa
+            if (context->was_vert_default_uniform_reserved) {
+                context->state.vertex_ring_buffer_used += static_cast<size_t>(vertex_program_gxp.default_uniform_buffer_count) * 4;
+                context->was_vert_default_uniform_reserved = false;
+            }
+            if (context->was_frag_default_uniform_reserved) {
+                context->state.fragment_ring_buffer_used += static_cast<size_t>(fragment_program_gxp.default_uniform_buffer_count) * 4;
+                context->was_frag_default_uniform_reserved = false;
+            }
+            return 0;
+            }
+        }
+    }
+#endif
+
     gxmSetUniformBuffers(*emuenv.renderer, emuenv.gxm, context, vertex_program_gxp, context->state.vertex_uniform_buffers, gxm_vertex_program.renderer_data->uniform_buffer_sizes,
         emuenv.mem);
     gxmSetUniformBuffers(*emuenv.renderer, emuenv.gxm, context, fragment_program_gxp, context->state.fragment_uniform_buffers, gxm_fragment_program.renderer_data->uniform_buffer_sizes,
@@ -2786,7 +2828,11 @@ static int gxmDrawElementGeneral(EmuEnvState &emuenv, const char *export_name, c
 #if defined(SENRAN_PORT) && defined(__SWITCH__)
     hle_timer.mark(senran_perf::HLE_VERTEX);
 #endif
+#ifdef SENRAN_SIM
+    renderer::draw(*emuenv.renderer, context->renderer.get(), primType, actual_index_type, indexData, indexCount, instanceCount | sim_marked, base_vertex);
+#else
     renderer::draw(*emuenv.renderer, context->renderer.get(), primType, actual_index_type, indexData, indexCount, instanceCount, base_vertex);
+#endif
 #if defined(SENRAN_PORT) && defined(__SWITCH__)
     hle_timer.mark(senran_perf::HLE_DRAW);
 #endif

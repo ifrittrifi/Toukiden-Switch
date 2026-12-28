@@ -122,3 +122,12 @@ Cek di log: `Cache shader: dimuat (N entri)` pada pembukaan kedua.
 - Nomor commit ditulis di baris "Build:" pada log.
 - Clock: kenaikan bawaan source asli (GPU 307 -> 460,8 MHz, RAM 1331 -> 1600 MHz) dipertahankan sementara. Rencana pemilik:
   optimalkan sampai stabil, lepas kenaikan clock, lalu optimalkan lagi. Jangan menaikkan clock lebih jauh. Resolusi tetap 1,5.
+
+### Hasil simulasi gameplay di Mahoroba Village (source asli, resolusi 1,5)
+
+- Pass utama: 345-375 draw, 325-345 ribu indeks, 2,2-2,9 lapis piksel opaque per piksel layar.
+- 140-167 dari ~390 draw seluruhnya di luar layar; 200-295 draw tidak menghasilkan piksel (di luar layar atau tertutup).
+- `offscreen_cull` (config.ini, bawaan aktif): draw di luar layar tidak dikirim ke renderer. Hanya 15 vertex shader yang posisinya terbukti
+  matriks x titik. Terlewati 47-49 draw per frame dari ~455. Uji: 3.123 draw yang ditandai, 0 yang punya piksel; gambar sama dengan sebelumnya.
+- Efek ke fps Switch belum diukur. Baris log baru `[luar-layar]` dan `[gpu-biaya]` (waktu, indeks, piksel per shader) dipakai untuk itu.
+- Tersisa: draw yang tertutup benda lain, shader terrain/air/bertulang, dan lapisan piksel opaque berulang.

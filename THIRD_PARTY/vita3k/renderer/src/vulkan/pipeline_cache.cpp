@@ -1033,7 +1033,11 @@ vk::Pipeline PipelineCache::compile_pipeline(SceGxmPrimitiveType type, vk::Rende
 
     const vk::PipelineRasterizationStateCreateInfo rasterizer{
         .polygonMode = translate_polygon_mode(record.front_polygon_mode),
+#ifdef SENRAN_SIM
+        .cullMode = std::getenv("SIM_TANPA_DEPTH") ? vk::CullModeFlags{} : translate_cull_mode(record.cull_mode),
+#else
         .cullMode = translate_cull_mode(record.cull_mode),
+#endif
         // front face is always counter clockwise
         .frontFace = vk::FrontFace::eCounterClockwise,
         .depthBiasEnable = !maskupdate,
@@ -1064,6 +1068,11 @@ vk::Pipeline PipelineCache::compile_pipeline(SceGxmPrimitiveType type, vk::Rende
         .back = convert_op_state(two_sided ? record.back_stencil_state_op : record.front_stencil_state_op)
     };
 #ifdef SENRAN_PORT
+#ifdef SENRAN_SIM
+    // ukur draw yang seluruhnya di luar layar: tanpa uji depth dan tanpa culling, 0 piksel berarti di luar layar
+    if (std::getenv("SIM_TANPA_DEPTH"))
+        ds_info.depthCompareOp = vk::CompareOp::eAlways;
+#endif
     if (aim_fix_hit)
         ds_info.depthCompareOp = vk::CompareOp::eAlways;
 #endif

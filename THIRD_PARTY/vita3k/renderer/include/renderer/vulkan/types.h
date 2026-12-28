@@ -353,6 +353,9 @@ struct VKContext : public renderer::Context {
 
     bool is_recording = false;
     bool in_renderpass = false;
+#ifdef SENRAN_SIM
+    MemState *sim_mem = nullptr;
+#endif
     bool in_maskupdate_pass = false;
     bool refresh_pipeline = false;
     bool is_first_scene_draw = false;

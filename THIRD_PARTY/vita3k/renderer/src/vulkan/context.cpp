@@ -474,22 +474,31 @@ static void pass_end(VKContext &c, VKState &state) {
 
 // Sampel waktu GPU per draw (satu frame tiap 600): timestamp setelah tiap draw, dikelompokkan per hash shader fragment.
 constexpr uint32_t MAXD = 1024;
+#ifdef SENRAN_SIM
+constexpr uint64_t SENRAN_SAMPLE_EVERY = 100; // simulasi hanya beberapa frame per detik
+#else
+constexpr uint64_t SENRAN_SAMPLE_EVERY = 600;
+#endif
 static vk::QueryPool dpool;
 static bool d_active = false, d_done = false;
 static uint32_t d_slot = 0, d_n = 0;
-static uint32_t d_vh[MAXD], d_fh[MAXD];
+static uint32_t d_vh[MAXD], d_fh[MAXD], d_idx[MAXD];
+static vk::QueryPool d_px_pool; // piksel yang lolos uji depth per draw, hanya pada frame sampel
+static bool d_px_open = false;
 static uint64_t d_frame_counter = 0;
 
 static void draw_sample_begin(VKContext &c, VKState &state) {
     if (d_active)
         return;
-    if (++d_frame_counter % 600 != 300)
+    if (++d_frame_counter % SENRAN_SAMPLE_EVERY != SENRAN_SAMPLE_EVERY / 2)
         return;
     if (!dpool) {
         const vk::QueryPoolCreateInfo info{ .queryType = vk::QueryType::eTimestamp, .queryCount = MAXD };
         dpool = state.device.createQueryPool(info);
+        d_px_pool = state.device.createQueryPool({ .queryType = vk::QueryType::eOcclusion, .queryCount = MAXD });
     }
     c.prerender_cmd.resetQueryPool(dpool, 0, MAXD);
+    c.prerender_cmd.resetQueryPool(d_px_pool, 0, MAXD);
     d_active = true;
     d_slot = state.current_frame_idx;
     d_n = 0;
@@ -502,12 +511,26 @@ static void draw_baseline(VKContext &c, VKState &state) {
     c.render_cmd.writeTimestamp(vk::PipelineStageFlagBits::eBottomOfPipe, dpool, d_n);
     d_vh[d_n] = 0;
     d_fh[d_n] = 0;
+    d_idx[d_n] = 0;
+    // kueri yang tidak dipakai tetap harus berisi, supaya pembacaan hasil tidak menunggu
+    c.render_cmd.beginQuery(d_px_pool, d_n, {});
+    c.render_cmd.endQuery(d_px_pool, d_n);
     d_n++;
 }
 
-void draw_note(VKContext &c, VKState &state, uint32_t vh, uint32_t fh) {
+void draw_pixels_begin(VKContext &c, VKState &state) {
     if (!d_active || d_slot != state.current_frame_idx || d_n >= MAXD)
         return;
+    c.render_cmd.beginQuery(d_px_pool, d_n, state.physical_device_features.occlusionQueryPrecise ? vk::QueryControlFlagBits::ePrecise : vk::QueryControlFlags{});
+    d_px_open = true;
+}
+
+void draw_note(VKContext &c, VKState &state, uint32_t vh, uint32_t fh, uint32_t indices) {
+    if (!d_active || d_slot != state.current_frame_idx || d_n >= MAXD || !d_px_open)
+        return;
+    c.render_cmd.endQuery(d_px_pool, d_n);
+    d_px_open = false;
+    d_idx[d_n] = indices;
     c.render_cmd.writeTimestamp(vk::PipelineStageFlagBits::eBottomOfPipe, dpool, d_n);
     d_vh[d_n] = vh;
     d_fh[d_n] = fh;
@@ -524,7 +547,9 @@ static void draw_sample_collect(VKState &state) {
     static uint64_t ts[MAXD];
     if (state.device.getQueryPoolResults(dpool, 0, d_n, sizeof(uint64_t) * d_n, ts, 8, vk::QueryResultFlagBits::e64) != vk::Result::eSuccess)
         return;
-    struct Row { uint32_t fh; uint64_t ns; uint32_t n; };
+    static uint64_t px[MAXD];
+    const bool has_px = state.device.getQueryPoolResults(d_px_pool, 0, d_n, sizeof(uint64_t) * d_n, px, 8, vk::QueryResultFlagBits::e64) == vk::Result::eSuccess;
+    struct Row { uint32_t fh; uint64_t ns; uint32_t n; uint64_t idx, px, ns_zero; uint32_t n_zero; };
     static Row rows[64];
     unsigned nr = 0;
     uint64_t total = 0;
@@ -541,10 +566,32 @@ static void draw_sample_collect(VKState &state) {
         if (k == nr) {
             if (nr == 64)
                 continue;
-            rows[nr++] = { d_fh[i], 0, 0 };
+            rows[nr++] = { d_fh[i], 0, 0, 0, 0, 0, 0 };
         }
         rows[k].ns += ns;
         rows[k].n++;
+        rows[k].idx += d_idx[i];
+        if (has_px) {
+            rows[k].px += px[i];
+            if (px[i] == 0) {
+                rows[k].ns_zero += ns;
+                rows[k].n_zero++;
+            }
+        }
+    }
+    if (has_px) {
+        // waktu, indeks, dan piksel per shader: dari sini terlihat biaya per vertex, per piksel, atau per draw
+        uint64_t all_idx = 0, all_px = 0, all_zero_ns = 0, all_zero = 0;
+        for (unsigned k = 0; k < nr; k++) {
+            all_idx += rows[k].idx;
+            all_px += rows[k].px;
+            all_zero_ns += rows[k].ns_zero;
+            all_zero += rows[k].n_zero;
+            std::fprintf(stderr, "[gpu-biaya] %08x ms=%.2f draw=%u indeks=%llu piksel=%llu | tanpa-piksel: draw=%u ms=%.2f\n", rows[k].fh, double(rows[k].ns) / 1e6,
+                rows[k].n, (unsigned long long)rows[k].idx, (unsigned long long)rows[k].px, rows[k].n_zero, double(rows[k].ns_zero) / 1e6);
+        }
+        std::fprintf(stderr, "[gpu-biaya] jumlah ms=%.2f draw=%u indeks=%llu piksel=%llu | tanpa-piksel: draw=%llu ms=%.2f\n", double(total) / 1e6, d_n,
+            (unsigned long long)all_idx, (unsigned long long)all_px, (unsigned long long)all_zero, double(all_zero_ns) / 1e6);
     }
     char line[900];
     int n = std::snprintf(line, sizeof line, "[gpu-draw] satu frame, %u draw, total %.1f ms (awalan hash fragment: ms/jumlah draw):", d_n, double(total) / 1e6);

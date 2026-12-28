@@ -44,6 +44,7 @@ inline std::atomic<uint64_t> tex_hash_skipped;   // hash ulang yang dilewati has
 inline std::atomic<uint64_t> tex_uploads, tex_upload_bytes, tex_upload_ns, tex_evictions, tex_reloads;
 inline std::atomic<uint32_t> swap_total{ 0 };   // jumlah swap sejak mulai (pipeline sinkron selama startup)
 inline std::atomic<uint64_t> draws{ 0 }, skipped{ 0 };
+inline std::atomic<uint64_t> offscreen_tested{ 0 }, offscreen_culled{ 0 };   // offscreen_cull.h
 inline std::atomic<uint64_t> wait_count[WAIT_KINDS], wait_ns[WAIT_KINDS];
 
 inline bool enabled() {
@@ -123,6 +124,11 @@ inline void swap_tick() {
         }
         std::snprintf(line + n, sizeof line - n, " total=%.1f\n", hle);
         std::fputs(line, stderr);
+        static uint64_t last_tested, last_culled;
+        const uint64_t tested = offscreen_tested.load(), culled = offscreen_culled.load();
+        std::fprintf(stderr, "[luar-layar] per frame: diperiksa=%.0f dilewati=%.0f\n", double(tested - last_tested) / 600.0, double(culled - last_culled) / 600.0);
+        last_tested = tested;
+        last_culled = culled;
         static uint64_t last_hash[2][4];
         double hash[2][4];
         for (int i = 0; i < 2; i++) {

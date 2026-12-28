@@ -72,7 +72,7 @@ struct HleInput { uint32_t buttons; uint8_t lx, ly, rx, ry, touch; };   // sama 
 extern HleInput hle_input_state;
 
 int switch_config(const char *key) {
-    static const char *bawaan = "surface_sync=0,zcull=1,parallel=1,scene_stream=1,async_pipeline=1,hash_hemat=1,perf_report=1";
+    static const char *bawaan = "surface_sync=0,zcull=1,parallel=1,scene_stream=1,async_pipeline=1,hash_hemat=1,offscreen_cull=1,perf_report=1";
     const char *own = std::getenv("SIM_CFG");
     for (const char *list : { own, bawaan }) {
         const size_t n = std::strlen(key);

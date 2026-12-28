@@ -39,10 +39,18 @@ extern "C" int switch_config(const char *key);   // switch_setup.c
 #ifdef SENRAN_PORT
 #include <cstring>
 #endif
+#ifdef SENRAN_SIM
+namespace renderer::vulkan {
+bool sim_draw_begin(VKContext &context, uint32_t vh, uint32_t fh, uint32_t count, uint32_t instances); // sim/ukur_draw.cpp
+void sim_draw_end(VKContext &context);
+} // namespace renderer::vulkan
+#endif
+
 namespace renderer::vulkan {
 #ifdef SENRAN_PORT
 namespace senran_gpuprof {
-void draw_note(VKContext &c, VKState &state, uint32_t vh, uint32_t fh);
+void draw_note(VKContext &c, VKState &state, uint32_t vh, uint32_t fh, uint32_t indices);
+void draw_pixels_begin(VKContext &c, VKState &state);
 } // namespace senran_gpuprof
 #endif
 
@@ -466,6 +474,10 @@ void draw(VKContext &context, SceGxmPrimitiveType type, SceGxmIndexFormat format
     const SceGxmFragmentProgram &gxm_fragment_program = *context.record.fragment_program.get(mem);
 
     void *indices_ptr = indices.get(mem);
+#ifdef SENRAN_SIM
+    const uint32_t sim_marked = instance_count & 0x40000000u;
+    instance_count &= ~0x40000000u;
+#endif
 
     context.check_for_macroblock_change(true);
 
@@ -772,6 +784,16 @@ void draw(VKContext &context, SceGxmPrimitiveType type, SceGxmIndexFormat format
     }
 #endif
 
+#ifdef SENRAN_PORT
+    senran_gpuprof::draw_pixels_begin(context, context.state);
+#endif
+#ifdef SENRAN_SIM
+    context.sim_mem = &mem;
+    uint32_t sim_hash[2];
+    std::memcpy(&sim_hash[0], vert_render_data->hash.data(), 4);
+    std::memcpy(&sim_hash[1], frag_render_data->hash.data(), 4);
+    const bool sim_query = sim_draw_begin(context, __builtin_bswap32(sim_hash[0]), __builtin_bswap32(sim_hash[1]), count, instance_count | sim_marked);
+#endif
     if (ordered_fetch) {
         if (ordered_indices) {
             count = ordered_indices->count;
@@ -789,6 +811,10 @@ void draw(VKContext &context, SceGxmPrimitiveType type, SceGxmIndexFormat format
     } else {
         context.render_cmd.drawIndexed(count, instance_count, 0, base_vertex, 0);
     }
+#ifdef SENRAN_SIM
+    if (sim_query)
+        sim_draw_end(context);
+#endif
 #ifdef SENRAN_PORT
     {
         const auto &vh = vert_render_data->hash;
@@ -798,7 +824,7 @@ void draw(VKContext &context, SceGxmPrimitiveType type, SceGxmIndexFormat format
         std::memcpy(&f32, fhh.data(), 4);
         v32 = __builtin_bswap32(v32);
         f32 = __builtin_bswap32(f32);   // urutan sama dengan teks hex di nama berkas .spv
-        senran_gpuprof::draw_note(context, context.state, v32, f32 ? f32 : 1u);
+        senran_gpuprof::draw_note(context, context.state, v32, f32 ? f32 : 1u, static_cast<uint32_t>(count * instance_count));
     }
     if (shadow_caster)
         context.render_cmd.setScissor(0, context.scissor);
