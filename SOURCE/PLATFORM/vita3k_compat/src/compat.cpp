@@ -84,7 +84,7 @@ DECL_EXPORT(int, sceKernelGetMainModuleSdkVersion) { return 0x03300031; }
 
 // ------------------------------------------------------------------ SceDisplay (dari Vita3K, disederhanakan)
 #define SENRAN_FRAMEBUF_EXT_SIZE 0x1C  // sizeof(SceDisplayFrameBufExt), vita-headers
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(SENRAN_SIM)
 extern "C" int switch_config(const char *key);   // switch_setup.c
 extern "C" float switch_config_resolution(void);   // switch_setup.c
 #endif
@@ -247,7 +247,7 @@ extern "C" int compat_gxm_init(void) {
     cfg.current_config.memory_mapping = "disabled";   // tanpa proteksi halaman: salin data vertex, jangan petakan memori game
     cfg.current_config.high_accuracy = false;
 #endif
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(SENRAN_SIM)
     cfg.current_config.resolution_multiplier = switch_config_resolution();
 #endif
     static GxmState gxm;
@@ -277,7 +277,7 @@ extern "C" int compat_gxm_init(void) {
     // Di Vita3K nilai-nilai ini diisi aplikasi, bukan renderer::init. Tanpa res_multiplier = 1 semua render target berukuran 0.
     g_env->renderer->res_multiplier = cfg.current_config.resolution_multiplier;
     g_env->renderer->disable_surface_sync = cfg.current_config.disable_surface_sync;
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(SENRAN_SIM)
     // Config::disable_surface_sync bawaan Vita3K = true, tetapi current_config (yang dipakai di sini) bawaannya false.
     // Dalam mode "CPU menunggu renderer tiap scene", sinkron surface membuat setiap scene menunggu GPU selesai.
     g_env->renderer->disable_surface_sync = !switch_config("surface_sync");

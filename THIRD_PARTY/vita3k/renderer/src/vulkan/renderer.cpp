@@ -40,7 +40,7 @@
 #ifndef SENRAN_PORT
 #include <overlay/display_manager.h>
 #endif
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(SENRAN_SIM)
 // SDK Mesa Horizon (rilis BO2): libvulkan.a statis mengekspor vkGetInstanceProcAddr publik; alias asm menghindari bentrok nama dengan dispatcher vulkan.hpp
 extern "C" VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vk_icdGetInstanceProcAddr(VkInstance instance, const char *name) __asm__("vkGetInstanceProcAddr");
 #endif
@@ -402,7 +402,7 @@ bool VKState::create(std::unique_ptr<renderer::State> &state, const Config &conf
 
         if (!detect_patch_bcn(&texture_cache.support_dxt))
             return false;
-#elif defined(__SWITCH__)
+#elif defined(__SWITCH__) || defined(SENRAN_SIM)
         VULKAN_HPP_DEFAULT_DISPATCHER.init(reinterpret_cast<PFN_vkGetInstanceProcAddr>(vk_icdGetInstanceProcAddr));
 #else
         VULKAN_HPP_DEFAULT_DISPATCHER.init();
@@ -481,7 +481,7 @@ bool VKState::create(std::unique_ptr<renderer::State> &state, const Config &conf
             }
         }
         const std::string validation_layer = "VK_LAYER_KHRONOS_validation";
-#ifndef __SWITCH__   // Port: libnvk tidak menyediakan vkEnumerateInstanceLayerProperties, tidak ada layer
+#if !defined(__SWITCH__) && !defined(SENRAN_SIM)   // Port: libnvk tidak menyediakan vkEnumerateInstanceLayerProperties, tidak ada layer
         for (const vk::LayerProperties &layer : vk::enumerateInstanceLayerProperties()) {
             if (std::string_view(layer.layerName.data()) == validation_layer) {
                 has_validation_layer = true;
@@ -1791,7 +1791,7 @@ renderer::VulkanDeviceInfo renderer::enumerate_vulkan_devices(const std::string 
             return info;
 
         dispatch.init(vk_get_instance_proc_addr);
-#elif defined(__SWITCH__)
+#elif defined(__SWITCH__) || defined(SENRAN_SIM)
         dispatch.init(reinterpret_cast<PFN_vkGetInstanceProcAddr>(vk_icdGetInstanceProcAddr));
 #else
         dispatch.init();

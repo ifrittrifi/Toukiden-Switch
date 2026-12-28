@@ -12,7 +12,7 @@ extern "C" uint64_t hle_delay_ns, hle_delay_calls;
 namespace ngs { extern std::atomic<uint64_t> senran_ngs_wait_ns, senran_ngs_wait_calls, senran_ngs_upd_ns, senran_ngs_upd_calls; }
 extern "C" void hle_delay_report(double frames);   // hle_kernel.c: total jeda DelayThread semua thread game
 extern std::atomic<uint64_t> senran_vblank_wait_ns, senran_vblank_wait_calls;   // compat.cpp: menunggu vblank
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(SENRAN_SIM)
 extern "C" void switch_report_threads(uint64_t window_ns);   // beban CPU per thread (switch_setup.c)
 #endif
 
@@ -161,7 +161,7 @@ inline void swap_tick() {
         const uint64_t skipped_now = tex_hash_skipped.load();
         std::fprintf(stderr, "[tekstur] hash dilewati/frame (hash_hemat): %.0f\n", double(skipped_now - last_skipped) / 600.0);
         last_skipped = skipped_now;
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(SENRAN_SIM)
         switch_report_threads(static_cast<uint64_t>(sec * 1e9));
 #endif
         win_start = now;

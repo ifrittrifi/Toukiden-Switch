@@ -23,13 +23,13 @@ void hlen_sceSysmoduleIsLoaded(CPU *c) { uint32_t id = c->r[0]; c->r[0] = 0x805A
 void hle_focus_tick(void);   /* hle_focus.c */
 static int hle_focus_enabled(void) { static int on = -1; if (on < 0) on = getenv("SENRAN_FOCUS_MULT") || getenv("SENRAN_FOCUS_RATE") || getenv("SENRAN_FOCUS_NODELAY"); return on; }
 static uint32_t ctrl_mode;
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(SENRAN_SIM)
 void switch_input_poll(void);
 #endif
 void hlen_sceCtrlSetSamplingMode(CPU *c) { uint32_t prev = ctrl_mode; ctrl_mode = c->r[0]; c->r[0] = prev; }
 void hlen_sceCtrlReadBufferPositive(CPU *c) {   /* (port, SceCtrlData*, count) — SceCtrlData 0x20 byte */
     uint32_t p = c->r[1]; int n = (int)c->r[2];
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(SENRAN_SIM)
     switch_input_poll();
 #endif
     if (hle_focus_enabled()) hle_focus_tick();

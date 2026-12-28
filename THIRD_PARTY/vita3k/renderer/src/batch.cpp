@@ -49,6 +49,10 @@
 
 struct FeatureState;
 
+#ifdef SENRAN_SIM
+void sim_after_frame(renderer::State &state, DisplayState &display); // sim/layar.cpp
+#endif
+
 namespace renderer {
 Command *generic_command_allocate() {
     return new Command;
@@ -418,6 +422,9 @@ static void render_loop(renderer::State &state, DisplayState &display, GxmState 
 
 #endif
         state.render_frame(display, gxm, mem);
+#ifdef SENRAN_SIM
+        sim_after_frame(state, display);
+#endif
         state.swap_window();
         state.async_flip_requested.store(false, std::memory_order_relaxed);
 
