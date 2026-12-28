@@ -236,6 +236,9 @@ renderer::FrameHost *compat_create_frame_host();
 static EmuEnvState *g_env;
 EmuEnvState &g_emuenv() { return *g_env; }
 
+#ifndef SENRAN_COMMIT
+#define SENRAN_COMMIT "lokal"
+#endif
 extern "C" int compat_gxm_init(void) {
     static MemState mem;
     mem.memory = Memory(MEM, [](uint8_t *) {});
@@ -303,7 +306,7 @@ extern "C" int compat_gxm_init(void) {
             std::fclose(f);
         }
         // penanda build di log: tanggal kompilasi dan versi perilaku (simpan-cache=15s sejak kompilasi pertama)
-        LOG_INFO("Build: {} {} | simpan-cache=15s-pertama | profil-composite=ya", __DATE__, __TIME__);
+        LOG_INFO("Build: commit {} | {} {} | simpan-cache=15s-pertama | profil-composite=ya", SENRAN_COMMIT, __DATE__, __TIME__);
         const bool new_build = std::strcmp(old_stamp, build_stamp) != 0;
         if (new_build) {
             fs::remove_all(g_env->renderer->shaders_path, ec);

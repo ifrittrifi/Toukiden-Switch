@@ -43,7 +43,7 @@ jobs:
         run: |
           mesabo2="$RUNNER_WORKSPACE/../_actions/ifrittrifi/MesaBO2-Switch/39cdbe147eee9a29358e19f314d29b9f1cd9356b"
           test -s "$mesabo2/src/elf_stubs.c"
-          docker run --rm -e MESA_SDK=/mesa-sdk -e MESABO2=/mesabo2 \
+          docker run --rm -e COMMIT="${GITHUB_SHA::10}" -e MESA_SDK=/mesa-sdk -e MESABO2=/mesabo2 \
             -v "$GITHUB_WORKSPACE/src:/src:ro" -v "$MESA_SDK:/mesa-sdk:ro" -v "$mesabo2:/mesabo2:ro" \
             -v "$RUNNER_TEMP/work:/work" devkitpro/devkita64:latest \
             sh /src/TOOLS/ci/switch_compile_check.sh /work/gen /work/switch-vk

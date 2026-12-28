@@ -25,6 +25,7 @@ ARCH="$ARCH -DSENRAN_VK_MESA -DSENRAN_VULKAN -D_GNU_SOURCE -D_DEFAULT_SOURCE -DV
 CXXSRC="$CXXSRC $(ls $V/renderer/src/vulkan/*.cpp | grep -v overlay_renderer.cpp | tr '\n' ' ') $V/vkutil/src/*.cpp"
 dkp-pacman -S --needed --noconfirm switch-zlib switch-libexpat > "$B/pacman.log" 2>&1 || tail -5 "$B/pacman.log"
 CSRC="$CSRC $C/switch/*.c $C/switch/*.S $MESABO2/src/elf_stubs.c"
+ARCH="$ARCH -DSENRAN_COMMIT=\"${COMMIT:-lokal}\""
 export B INC ARCH
 for f in $CXXSRC $CSRC; do echo "$f"; done | xargs -P"$(nproc)" -I{} sh -c '
   n=$(echo {} | sed "s|/|_|g")

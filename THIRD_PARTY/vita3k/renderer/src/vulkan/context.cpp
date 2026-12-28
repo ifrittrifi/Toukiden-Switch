@@ -396,6 +396,11 @@ static bool check(VKState &state) {
         const vk::PhysicalDeviceLimits limits = state.physical_device.getProperties().limits;
         supported = limits.timestampComputeAndGraphics && limits.timestampPeriod > 0.0f;
         period = limits.timestampPeriod;
+#ifdef __SWITCH__
+        // NVK melaporkan 1 ns, padahal satu tik GPU Tegra X1 = 625/384 ns. Bila driver kelak melaporkan nilai benar, jangan dikali lagi.
+        if (period == 1.0)
+            period = 625.0 / 384.0;
+#endif
         std::fprintf(stderr, "[gpu] timestamp query %s (periode %.2f ns)\n", supported ? "didukung" : "tidak didukung", period);
     }
     return supported > 0;

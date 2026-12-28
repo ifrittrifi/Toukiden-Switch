@@ -115,3 +115,10 @@ Cek di log: `Cache shader: dimuat (N entri)` pada pembukaan kedua.
 - Video: konversi YUV ke RGB (sekitar 23% sampel renderer) kini 4 piksel sekaligus; hasil identik di uji host,
   1,37 -> 0,94 ms per frame di x86 (bukan angka Switch). Video diunggah di sekitar separuh swap, jadi isinya 30 fps.
 - Tembolok tekstur: banyak yang dibuang saat ganti area, hanya 1-2 yang dimuat ulang; batas 1024 dibiarkan.
+
+## Tahap simulasi (28 Des 2026, branch simulasi, dasar: source asli)
+
+- Waktu GPU di log dikoreksi: satu tik = 625/384 ns, driver melaporkan 1 ns. Angka lama harus dikali 1,6276.
+- Nomor commit ditulis di baris "Build:" pada log.
+- Clock: kenaikan bawaan source asli (GPU 307 -> 460,8 MHz, RAM 1331 -> 1600 MHz) dipertahankan sementara. Rencana pemilik:
+  optimalkan sampai stabil, lepas kenaikan clock, lalu optimalkan lagi. Jangan menaikkan clock lebih jauh. Resolusi tetap 1,5.
