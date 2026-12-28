@@ -152,3 +152,13 @@ Cek di log: `Cache shader: dimuat (N entri)` pada pembukaan kedua.
 - Berkas shader disiapkan di sela frame logo dan menu (`pra-kompilasi selesai di latar`), bukan dibaca dari SD saat masuk peta.
 - LONJAKAN hanya mencetak satu dari sentakan yang berdekatan. Jumlah sebenarnya sekarang ada di baris `[lonjakan]`, dengan rincian pipeline/shader/tekstur.
 - Biaya tulis SD per pipeline tidak bisa diukur di simulasi; efeknya di Switch belum terbukti.
+
+### Log Switch commit 29e3af0
+
+- GPU di desa ~40 -> 21,6-25,3 ms/frame; `0d34bf8e` 12,5 -> 1,5 ms; fps 26,3-29,6 (batas game 30). Pipeline dari cache: 18 buah dalam 597 ms -> 20 buah dalam 6 ms.
+- Video pembukaan lain (tidak sama dengan sesi log): layar hitam 20,7 detik. Paling mungkin pembukaan pertama, saat 12 shader tokoh dikompilasi ulang.
+  Shader terbitan 15e0b09 memang lebih berat dikompilasi daripada aslinya (instruksi 1,2-1,5x, blok cabang >2x) karena jalur cadangan disalin ke tiap pembacaan.
+  Sekarang jalur itu dibuang untuk 12 shader yang terbukti tidak memakainya: blok 204 -> 60, instruksi 9013 -> 6613 (`241883a0`: 8991 -> 6591).
+  Uji ulang termasuk indeks di luar batas buffer: 0 beda.
+- Sentakan 80-99 ms saat keliling: ~50 ms di pemuatan belasan tekstur. Bukan alokasi blok memori GPU (simulasi: 0 alokasi di desa). Sebab belum diketahui;
+  baris `[tekstur-lambat]` dan `alokasi=` di `[lonjakan]` mencatatnya.

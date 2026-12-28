@@ -20,6 +20,9 @@
 #define __ANDROID_UNAVAILABLE_SYMBOLS_ARE_WEAK__
 #endif
 
+#ifdef SENRAN_PORT
+#include <senran_perf.h>
+#endif
 #include <renderer/functions.h>
 #include <renderer/types.h>
 #include <renderer/vulkan/functions.h>
@@ -902,6 +905,20 @@ bool VKState::create(std::unique_ptr<renderer::State> &state, const Config &conf
             .vkGetInstanceProcAddr = VULKAN_HPP_DEFAULT_DISPATCHER.vkGetInstanceProcAddr,
             .vkGetDeviceProcAddr = VULKAN_HPP_DEFAULT_DISPATCHER.vkGetDeviceProcAddr
         };
+#ifdef SENRAN_PORT
+        // rincian LONJAKAN: driver mengosongkan seluruh blok saat memori GPU baru diminta
+        vulkan_functions.vkAllocateMemory = [](VkDevice dev, const VkMemoryAllocateInfo *info, const VkAllocationCallbacks *callbacks, VkDeviceMemory *memory) -> VkResult {
+            const auto t0 = std::chrono::steady_clock::now();
+            const VkResult result = VULKAN_HPP_DEFAULT_DISPATCHER.vkAllocateMemory(dev, info, callbacks, memory);
+            const uint64_t ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
+            senran_perf::gpu_alloc_count++;
+            senran_perf::gpu_alloc_bytes += info->allocationSize;
+            senran_perf::gpu_alloc_ns += ns;
+            if (senran_perf::enabled() && info->allocationSize >= 1048576)
+                std::fprintf(stderr, "[alokasi] %.1f MB jenis=%u %.1f ms swap#%u\n", double(info->allocationSize) / 1048576.0, info->memoryTypeIndex, double(ns) / 1e6, senran_perf::swap_total.load());
+            return result;
+        };
+#endif
 
         vma::AllocatorCreateInfo allocator_info = {
             // everything vma-related is done on one thread, no need for thread safety

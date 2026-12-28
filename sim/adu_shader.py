@@ -13,7 +13,7 @@ def one(f,ns):
     t=t.replace('static vec4 gl_FragCoord;','static vec4 gl_Position; static float gl_PointSize; static long nword,nrow; static vec4 gl_FragCoord;',1)
     return t,ins,outs,banks,n
 a,ins,outs,ba,n=one(sys.argv[1],'A'); b,_,_,bb,n2=one(sys.argv[2],'B'); assert n==n2
-setin=''.join(f'{{float q[4];'+('for(auto&v:q)v=rnd();' if ty.startswith('vec') or ty=='float' else ('unsigned w[4];for(auto&v:w)v=ru()%%%d;memcpy(q,w,16);'%(65536 if 'Ind' not in nm else 24)))+f'memcpy(&A::{nm},q,sizeof A::{nm});memcpy(&B::{nm},q,sizeof B::{nm});}}' for ty,nm in ins)
+setin=''.join(f'{{float q[4];'+('for(auto&v:q)v=rnd();' if ty.startswith('vec') or ty=='float' else ('unsigned w[4];for(auto&v:w)v=ru()%%(t%%4==3?65536:%d);memcpy(q,w,16);'%(65536 if 'Ind' not in nm else 24)))+f'memcpy(&A::{nm},q,sizeof A::{nm});memcpy(&B::{nm},q,sizeof B::{nm});}}' for ty,nm in ins)
 clr=''.join(f'memset(&A::{x},0,sizeof A::{x});' for x in ba)+''.join(f'memset(&B::{x},0,sizeof B::{x});' for x in bb)
 cmp=''.join(f'bad+=diff(&A::{nm},&B::{nm},{ {"vec2":2,"vec3":3,"vec4":4,"float":1}[ty]});' for ty,nm in outs)+'bad+=diff(&A::gl_Position,&B::gl_Position,4);'
 main='''

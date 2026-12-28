@@ -42,6 +42,7 @@ inline std::atomic<uint64_t> tex_hash_count[2], tex_hash_bytes[2], tex_hash_ns[2
 // tembolok tekstur: unggahan, entri yang dibuang karena penuh, dan tekstur buangan yang diminta lagi
 inline std::atomic<uint64_t> tex_hash_skipped;   // hash ulang yang dilewati hash_hemat
 inline std::atomic<uint64_t> tex_uploads, tex_upload_bytes, tex_upload_ns, tex_evictions, tex_reloads;
+inline std::atomic<uint64_t> gpu_alloc_count, gpu_alloc_bytes, gpu_alloc_ns;   // vkAllocateMemory (driver mengosongkan seluruh blok)
 inline std::atomic<uint64_t> pipe_count, pipe_ns, spirv_ns;   // pembuatan pipeline Vulkan dan modul shader (rincian LONJAKAN)
 inline std::atomic<uint32_t> swap_total{ 0 };   // jumlah swap sejak mulai (pipeline sinkron selama startup)
 inline std::atomic<uint64_t> draws{ 0 }, skipped{ 0 };
@@ -64,7 +65,7 @@ struct ScopedWait {
     }
 };
 
-struct Snap { uint64_t draws, skipped, wc[WAIT_KINDS], wn[WAIT_KINDS], cn[CMD_KINDS], hn[HLE_KINDS], pc, pn, sn, tc, tn; };
+struct Snap { uint64_t draws, skipped, wc[WAIT_KINDS], wn[WAIT_KINDS], cn[CMD_KINDS], hn[HLE_KINDS], pc, pn, sn, tc, tn, ac, ab, an; };
 inline Snap snap() {
     Snap s{ draws.load(), skipped.load(), {}, {}, {}, {} };
     for (int i = 0; i < WAIT_KINDS; i++) { s.wc[i] = wait_count[i].load(); s.wn[i] = wait_ns[i].load(); }
@@ -72,6 +73,7 @@ inline Snap snap() {
     for (int i = 0; i < HLE_KINDS; i++) s.hn[i] = hle_ns[i].load();
     s.pc = pipe_count.load(); s.pn = pipe_ns.load(); s.sn = spirv_ns.load();
     s.tc = tex_uploads.load(); s.tn = tex_upload_ns.load();
+    s.ac = gpu_alloc_count.load(); s.ab = gpu_alloc_bytes.load(); s.an = gpu_alloc_ns.load();
     return s;
 }
 
@@ -105,9 +107,10 @@ inline void swap_tick() {
         for (int i = 0; i < WAIT_KINDS; i++) wait_ms += double(cur.wn[i] - last_snap.wn[i]) / 1e6;
         std::fprintf(stderr, "[perf] LONJAKAN %.0f ms (rata2 4 swap %.0f) draw=%llu dilewati=%llu tunggu-fence=%.0f ms swap#%u\n", ms, avg,
                      (unsigned long long)(cur.draws - last_snap.draws), (unsigned long long)(cur.skipped - last_snap.skipped), wait_ms, swaps);
-        std::fprintf(stderr, "[lonjakan] sejak mulai: %u frame >70ms, jumlah %.0f ms | frame ini: pipeline=%llu/%.0fms modul-shader=%.0fms tekstur=%llu/%.0fms | renderer: draw=%.0f state=%.0f context=%.0f sync-surface=%.0f ms\n",
+        std::fprintf(stderr, "[lonjakan] sejak mulai: %u frame >70ms, jumlah %.0f ms | frame ini: pipeline=%llu/%.0fms modul-shader=%.0fms tekstur=%llu/%.0fms alokasi=%llu/%.1fMB/%.0fms | renderer: draw=%.0f state=%.0f context=%.0f sync-surface=%.0f ms\n",
                      slow, slow_ms, (unsigned long long)(cur.pc - last_snap.pc), double(cur.pn - last_snap.pn) / 1e6, double(cur.sn - last_snap.sn) / 1e6,
-                     (unsigned long long)(cur.tc - last_snap.tc), double(cur.tn - last_snap.tn) / 1e6, double(cur.cn[0] - last_snap.cn[0]) / 1e6,
+                     (unsigned long long)(cur.tc - last_snap.tc), double(cur.tn - last_snap.tn) / 1e6,
+                     (unsigned long long)(cur.ac - last_snap.ac), double(cur.ab - last_snap.ab) / 1048576.0, double(cur.an - last_snap.an) / 1e6, double(cur.cn[0] - last_snap.cn[0]) / 1e6,
                      double(cur.cn[1] - last_snap.cn[1]) / 1e6, double(cur.cn[2] - last_snap.cn[2]) / 1e6, double(cur.cn[3] - last_snap.cn[3]) / 1e6);
     }
     last_snap = cur;

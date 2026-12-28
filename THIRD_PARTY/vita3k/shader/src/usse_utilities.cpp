@@ -638,6 +638,8 @@ spv::Id fetch_memory(spv::Builder &b, const SpirvShaderParameters &params, Spirv
 // Port: empat kata berurutan sekaligus. fetch_memory memakai dua load, geseran, dan cabang untuk TIAP kata; shader tokoh (matriks
 // tulang) memanggilnya 48-216 kali per titik. Baris yang rata 16 byte dan seluruhnya di dalam satu buffer cukup satu load vec4.
 // Selain itu jalur lama dipakai per kata, sehingga nilainya selalu sama.
+thread_local bool fetch_rows_proven = false;
+
 static spv::Function *make_fetch_memory_row_func(spv::Builder &b, const SpirvShaderParameters &params, SpirvUtilFunctions &utils) {
     const spv::Id type_i32 = b.makeIntType(32);
     const spv::Id type_bool = b.makeBoolType();
@@ -648,6 +650,10 @@ static spv::Function *make_fetch_memory_row_func(spv::Builder &b, const SpirvSha
     spv::Function *func = b.makeFunctionEntry(spv::NoPrecision, type_vec4, "fetchMemoryRow", spv::LinkageTypeMax, { type_i32 }, {}, &func_block);
     b.setupFunctionDebugInfo(func, "fetchMemoryRow", { type_i32 }, { "addr" });
     const spv::Id addr = func->getParamId(0);
+    // baris rata pada buffer kelipatan 16 selalu utuh di dalam atau utuh di luar, dan di luar nilainya 0 seperti jalur per kata
+    bool rows_only = fetch_rows_proven;
+    for (const auto &[index, info] : params.buffers)
+        rows_only = rows_only && info.size % 16 == 0;
 
     for (const auto &[index, info] : params.buffers) {
         if (info.size < 16)
@@ -655,13 +661,22 @@ static spv::Function *make_fetch_memory_row_func(spv::Builder &b, const SpirvSha
         const spv::Id rel = b.createBinOp(spv::OpISub, type_i32, addr, b.makeIntConstant(info.base));
         const spv::Id ge = b.createBinOp(spv::OpSGreaterThanEqual, type_bool, rel, b.makeIntConstant(0));
         const spv::Id le = b.createBinOp(spv::OpSLessThanEqual, type_bool, rel, b.makeIntConstant(static_cast<int>(info.size) - 16));
-        const spv::Id low = b.createBinOp(spv::OpBitwiseAnd, type_i32, rel, b.makeIntConstant(15));
-        const spv::Id aligned = b.createBinOp(spv::OpIEqual, type_bool, low, b.makeIntConstant(0));
-        const spv::Id ok = b.createBinOp(spv::OpLogicalAnd, type_bool, b.createBinOp(spv::OpLogicalAnd, type_bool, ge, le), aligned);
+        spv::Id ok = b.createBinOp(spv::OpLogicalAnd, type_bool, ge, le);
+        if (!rows_only) {
+            const spv::Id low = b.createBinOp(spv::OpBitwiseAnd, type_i32, rel, b.makeIntConstant(15));
+            ok = b.createBinOp(spv::OpLogicalAnd, type_bool, ok, b.createBinOp(spv::OpIEqual, type_bool, low, b.makeIntConstant(0)));
+        }
         spv::Builder::If direct(ok, spv::SelectionControlMaskNone, b);
         const spv::Id row = b.createBinOp(spv::OpShiftRightArithmetic, type_i32, rel, b.makeIntConstant(4));
         b.makeReturn(false, b.createLoad(utils::create_access_chain(b, spv::StorageClassStorageBuffer, params.buffer_container, { b.makeIntConstant(info.index_in_container), row }), spv::NoPrecision));
         direct.makeEndIf();
+    }
+
+    if (rows_only) {
+        const spv::Id zero = b.makeFloatConstant(0.0f);
+        b.makeReturn(false, b.makeCompositeConstant(type_vec4, { zero, zero, zero, zero }));
+        b.setBuildPoint(last_build_point);
+        return func;
     }
 
     std::vector<spv::Id> words;

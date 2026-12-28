@@ -943,6 +943,9 @@ void TextureCache::cache_and_bind_texture(const SceGxmTexture &gxm_texture, MemS
             info->is_imported = false;
         }
     }
+#ifdef SENRAN_PORT
+    const auto configured_at = measure_upload ? std::chrono::steady_clock::now() : upload_began;
+#endif
     if (upload) {
         if (export_textures && !importing_texture)
             export_select(gxm_texture);
@@ -974,6 +977,15 @@ void TextureCache::cache_and_bind_texture(const SceGxmTexture &gxm_texture, MemS
     if (measure_upload) {
         senran_perf::tex_uploads++;
         senran_perf::tex_upload_bytes += info->texture_size;
+        const auto upload_end = std::chrono::steady_clock::now();
+        const double total_ms = std::chrono::duration<double, std::milli>(upload_end - upload_began).count();
+        static int slow_lines = 0; // tekstur lambat: ukuran, format, dan tahap mana (membuat image atau menyalin isi)
+        if (total_ms >= 8.0 && slow_lines < 60) {
+            slow_lines++;
+            std::fprintf(stderr, "[tekstur-lambat] %ux%u format=%08x mip=%u %u KB: buat=%.1f isi=%.1f ms\n", gxm::get_width(gxm_texture), gxm::get_height(gxm_texture),
+                static_cast<unsigned>(gxm::get_format(gxm_texture)), static_cast<unsigned>(gxm_texture.true_mip_count()), static_cast<unsigned>(info->texture_size / 1024),
+                std::chrono::duration<double, std::milli>(configured_at - upload_began).count(), std::chrono::duration<double, std::milli>(upload_end - configured_at).count());
+        }
         senran_perf::tex_upload_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - upload_began).count();
     }
 #endif

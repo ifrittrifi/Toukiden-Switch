@@ -52,6 +52,9 @@ spv::Id unpack_one(spv::Builder &b, SpirvUtilFunctions &utils, const FeatureStat
 spv::Id pack_one(spv::Builder &b, SpirvUtilFunctions &utils, const FeatureState &features, spv::Id vec, const DataType source_type);
 
 spv::Id fetch_memory(spv::Builder &b, const SpirvShaderParameters &params, SpirvUtilFunctions &utils, spv::Id addr);
+// Diisi renderer sebelum menerjemahkan: shader ini terbukti hanya membaca baris rata 16 byte (sim/adu_shader.py), jadi jalur
+// cadangan per kata tidak perlu dibuat. Jalur itu ikut disalin ke tiap pemanggilan dan membuat kompilasi pipeline lama.
+extern thread_local bool fetch_rows_proven;
 spv::Id fetch_memory_row(spv::Builder &b, const SpirvShaderParameters &params, SpirvUtilFunctions &utils, spv::Id addr); // empat kata sekaligus
 void buffer_address_access(spv::Builder &b, const SpirvShaderParameters &params, SpirvUtilFunctions &utils, const FeatureState &features, Operand dest, int dest_offset, spv::Id addr, uint32_t component_size, uint32_t nb_components, int buffer_idx = -1, bool is_buffer_store = false);
 

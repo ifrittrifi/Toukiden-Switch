@@ -24,6 +24,7 @@
 #include <renderer/state.h>
 #include <renderer/types.h>
 #include <shader/spirv_recompiler.h>
+#include <shader/usse_utilities.h>
 #include <util/fs.h>
 #include <util/log.h>
 
@@ -142,14 +143,40 @@ static bool load_shader(const fs::path &shader_name, char **destination, std::si
     return true;
 }
 
+// Shader bertulang yang terbukti (20.000 masukan acak per shader, termasuk indeks di luar batas) hanya membaca baris rata 16 byte.
+static bool rows_proven(std::string_view hash_or_file) {
+    static constexpr std::string_view proven[] = {
+        "455ed56738b15059b22ec2204b62d4b78a5443e762f76c77cdbadbd91177368b",
+        "58e0ff3001750c98a961df4d3b2e1bd7ce98b2f01ba9d418cea9d00e14ed2d01",
+        "0260dd84da322d3c11f92169ae452d05026d82ffc98685b328c01f09cbf929f4",
+        "3f0f9e1c477de1e70337789fb96abb51d68a0edbd7bbd22db03a71d876e0fa6b",
+        "4621e88281eaaae74826d084d2c4ca3cb41fc079ead4e6b3ee88ddfb2547eeaa",
+        "260df0a3827ecd3f77ec21630c443d449e7f9e6786403bcd61394745862e4ee9",
+        "7dc8465a91db01a220c42c4a12fb344eb0bded1f51ec17a34adbf9aef776bc7b",
+        "9d5400fb20d10eaa8680ff0f46df46a775c96383ba1e50a8f6b6a75e81cb4e8c",
+        "2cd3c4a751d8cf9f4caa7e3e6969bff76826811436dfa8d4796ccd9df2a93560",
+        "3f0b54684db61f61f1710c6e47c1324b44003025c611d94f7bc556b1d50ffe07",
+        "241883a0b98bfe9aa8da115d6d46b58cd6e28bcbefdd8b15fc677e99718fcd27",
+        "7f5d1c7c66b3e72ef556021939f3b296a3fa7a69b84c74d6d3966a907e5211f4",
+    };
+    for (const std::string_view hash : proven)
+        if (hash_or_file.find(hash) != std::string_view::npos)
+            return true;
+    return false;
+}
+
 // berkas cache bisa terpotong (game ditutup saat menulis): hanya terima SPIR-V yang berawalan benar
-static void drop_invalid_spirv(std::vector<uint32_t> &source) {
+static void drop_invalid_spirv(std::vector<uint32_t> &source, const std::string &name) {
     if (source.size() < 5 || source[0] != 0x07230203u)
         source.clear();
     // Port: shader lama yang membaca buffer per kata dibuat ulang (penerjemah baru menamai fungsinya fetchMemoryWord/fetchMemoryRow).
     // Hanya shader itu yang terkena; versi cache tidak dinaikkan supaya shader lain tidak ikut dibuat ulang.
     static constexpr std::string_view old_fetch("fetchMemory\0", 12);
     if (!source.empty() && std::string_view(reinterpret_cast<const char *>(source.data()), source.size() * 4).find(old_fetch) != std::string_view::npos)
+        source.clear();
+    // terbitan 15e0b09/29e3af0 menyertakan jalur cadangan di shader ini: benar, tetapi kompilasi pipelinenya berat
+    static constexpr std::string_view with_fallback("fetchMemoryWord\0", 16);
+    if (!source.empty() && rows_proven(name) && std::string_view(reinterpret_cast<const char *>(source.data()), source.size() * 4).find(with_fallback) != std::string_view::npos)
         source.clear();
 }
 
@@ -197,7 +224,7 @@ static shader::GeneratedShader load_shader_generic(shader::Target target, const 
             }
         } else {
             std::vector<uint32_t> source = load_shader_generic<std::vector<uint32_t>>(get_shader_path("spv"));
-            drop_invalid_spirv(source);
+            drop_invalid_spirv(source, hash_text);
             if (!source.empty())
                 return { "", source };
         }
@@ -235,6 +262,7 @@ static shader::GeneratedShader load_shader_generic(shader::Target target, const 
 
     fs::create_directories(shader_cache_path);
 
+    shader::usse::utils::fetch_rows_proven = rows_proven(hash_text);
     shader::GeneratedShader source = shader::convert_gxp(program, hash_text, features, target, hints, maskupdate, false, write_data_with_ext);
 
     // Copy shader generate to shaders cache
@@ -283,7 +311,7 @@ std::string pre_load_shader_glsl(const fs::path &shader_path) {
 
 std::vector<uint32_t> pre_load_shader_spirv(const fs::path &shader_path) {
     std::vector<uint32_t> source = load_shader_generic<std::vector<uint32_t>>(shader_path);
-    drop_invalid_spirv(source);
+    drop_invalid_spirv(source, shader_path.string());
     return source;
 }
 
