@@ -58,6 +58,7 @@ static uint8_t *overlay_of(uint32_t g) { uint32_t i = g - 0x10000u; return i < M
 void hlen_sceIoRead(CPU *c) {      /* sceIoRead(fd, buf, size) */
     const uint32_t g = c->r[0], buf = c->r[1];
     int fd = hfd(g); if (fd < 0) { c->r[0] = sce_errno(EBADF); return; }
+    if (trace_io()) fprintf(stderr, "[baca] fd=%d off=%lld len=%u\n", fd, (long long)lseek(fd, 0, SEEK_CUR), c->r[2]);
     ssize_t n = guest_read(fd, MEM + buf, c->r[2], -1); c->r[0] = n < 0 ? sce_errno(errno) : (uint32_t)n;
     if (n > 0 && overlay_of(g)) { off_t end = lseek(fd, 0, SEEK_CUR); if (end >= n) hle_cheat_patch(overlay_of(g), (uint64_t)(end - n), MEM + buf, (size_t)n); }
 }
@@ -66,6 +67,7 @@ void hlen_sceIoPread(CPU *c) {     /* sceIoPread(fd, buf, size, SceOff offset) â
     int fd = hfd(g); if (fd < 0) { c->r[0] = sce_errno(EBADF); return; }
     uint64_t off = (uint64_t)STACK_ARG(c, 0) | ((uint64_t)STACK_ARG(c, 1) << 32);
     if ((int64_t)off < 0) { c->r[0] = sce_errno(EINVAL); return; }
+    if (trace_io()) fprintf(stderr, "[baca] fd=%d off=%lld len=%u\n", fd, (long long)off, c->r[2]);
     ssize_t n = guest_read(fd, MEM + buf, c->r[2], (long long)off); c->r[0] = n < 0 ? sce_errno(errno) : (uint32_t)n;
     if (n > 0 && overlay_of(g)) hle_cheat_patch(overlay_of(g), off, MEM + buf, (size_t)n);
 }
