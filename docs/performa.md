@@ -162,3 +162,13 @@ Cek di log: `Cache shader: dimuat (N entri)` pada pembukaan kedua.
   Uji ulang termasuk indeks di luar batas buffer: 0 beda.
 - Sentakan 80-99 ms saat keliling: ~50 ms di pemuatan belasan tekstur. Bukan alokasi blok memori GPU (simulasi: 0 alokasi di desa). Sebab belum diketahui;
   baris `[tekstur-lambat]` dan `alokasi=` di `[lonjakan]` mencatatnya.
+
+### Sentakan saat tekstur dimuat (log 29e3af0 kedua)
+
+- ~30 sentakan 80-160 ms, 40-100 ms di antaranya di pemuatan tekstur kecil (satu tekstur pun bisa 39 ms). Di simulasi satu-satunya tekstur lambat di desa
+  adalah 512x512 PVRTC-II 2bpp, format yang tidak didukung GPU Switch sehingga diurai di CPU.
+- Pengurai asli mengurai tiap blok empat kali dan mengosongkan dua tabel 16x8 untuk tiap 8x4 piksel. Versi baru: hasil identik bit per bit
+  (1.092 tekstur acak, `sim/uji/uji_pvrt.cpp`), 6,6 -> 1,6 ms di PC dengan geseran vektor per kanal (NEON memilikinya). Waktu di Switch belum diukur.
+- Freeze 0,9 detik di pertempuran: kompilasi 2 pipeline shader tokoh `4621e882` versi berat (3,2 detik). Sudah diringankan di c62d53c.
+- `perf_report=true` sendiri membuat sentakan 80-150 ms tiap 600 frame (menulis laporan). Untuk main biasa: false.
+- Di pertempuran fps 24-27 dengan GPU sibuk ~25 dari ~40 ms dan thread game tidak menunggu slot layar: batasnya kini ada di CPU, belum diselidiki.

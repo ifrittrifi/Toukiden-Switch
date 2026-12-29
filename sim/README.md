@@ -15,3 +15,4 @@ Batas: fps di sini bukan fps Switch. Yang bisa dipakai: beban kerja per frame, b
   `SIM_CULL_UJI=1`: draw yang akan dilewati tetap digambar dan ditandai, untuk membuktikan pikselnya nol.
 - `periksa_shader.py`: membuktikan posisi vertex shader = matriks x vtxPos dengan 3.000 masukan acak (perlu dekompiler SPIR-V dan `sh.h` lokal).
 - `adu_shader.py <lama.spv> <baru.spv>`: menjalankan dua vertex shader dengan 20.000 masukan acak yang sama dan membandingkan keluarannya bit per bit.
+- `uji/uji_pvrt.cpp`: membandingkan pengurai tekstur PVRTC cepat dengan versi asli bit per bit (1.092 tekstur acak) dan mengukur waktunya.

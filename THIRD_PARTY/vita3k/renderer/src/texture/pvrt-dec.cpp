@@ -728,7 +728,181 @@ static void mapDecompressedData(Pixel32 *pOutput, int width, const Pixel32 *pWor
         }
     }
 }
-static int pvrtcDecompress(const uint8_t *pCompressedData, Pixel32 *pDecompressedData, uint32_t ui32Width, uint32_t ui32Height, uint8_t ui8Bpp, uint32_t uiII) {
+
+// Port: pengurai cepat dengan hasil identik per bit (sim/uji/uji_pvrt.cpp membandingkannya dengan pvrtcDecompress).
+// Versi asli mengurai tiap blok empat kali, mengosongkan dua tabel 16x8 per ubin, dan menghitung warna satu kanal per satu;
+// satu tekstur 512x512 memakan puluhan milidetik di CPU Switch dan membuat game tersendat saat tekstur dimuat.
+// Di sini tiap blok diurai sekali, dan warna A dan B (8 kanal) dihitung bersamaan dengan vektor 16 bit.
+namespace fast {
+typedef int16_t v8 __attribute__((vector_size(16)));
+typedef uint8_t b8 __attribute__((vector_size(8)));
+
+struct Block {
+    v8 color; // A.rgba, B.rgba
+    v8 expanded; // warna tanpa interpolasi, dipakai bila bit transisi tajam menyala
+    PVRTCWord word;
+    uint8_t mode;
+    bool hard;
+};
+
+static v8 pack(const Pixel32 &a, const Pixel32 &b) {
+    return v8{ a.red, a.green, a.blue, a.alpha, b.red, b.green, b.blue, b.alpha };
+}
+
+// weight[m] = { 8-m (x4), m (x4) }
+#define PVR_W(m) { 8 - m, 8 - m, 8 - m, 8 - m, m, m, m, m }
+static const v8 weight[9] = { PVR_W(0), PVR_W(1), PVR_W(2), PVR_W(3), PVR_W(4), PVR_W(5), PVR_W(6), PVR_W(7), PVR_W(8) };
+#undef PVR_W
+
+static inline void store2(Pixel32 *out, const v8 p0, const v8 p1) {
+    const v8 sum = (__builtin_shufflevector(p0, p1, 0, 1, 2, 3, 8, 9, 10, 11) + __builtin_shufflevector(p0, p1, 4, 5, 6, 7, 12, 13, 14, 15)) >> 3;
+    const b8 bytes = __builtin_convertvector(sum, b8);
+    std::memcpy(out, &bytes, 8);
+}
+
+template <int BPP>
+static void decompress(const uint8_t *data, Pixel32 *out, const uint32_t width, const uint32_t height, const uint32_t uiII) {
+    constexpr int W = BPP == 2 ? 8 : 4; // piksel per blok mendatar; tegak selalu 4
+    constexpr int LOG = BPP == 2 ? 5 : 4; // log2(W * 4)
+    const int nx = static_cast<int>(width / W), ny = static_cast<int>(height / 4);
+    if (nx <= 0 || ny <= 0)
+        return;
+    const uint32_t *words = reinterpret_cast<const uint32_t *>(data);
+    std::vector<Block> blocks;
+    std::vector<uint8_t> raw, mod;
+    blocks.resize(static_cast<size_t>(nx) * ny);
+    raw.resize(static_cast<size_t>(nx) * W * ny * 4);
+    const int pitch = nx * W, rows = ny * 4;
+    static constexpr uint8_t rep[4] = { 0, 3, 5, 8 };
+    bool any_mode = false;
+
+    for (int by = 0; by < ny; by++) {
+        for (int bx = 0; bx < nx; bx++) {
+            Block &b = blocks[by * nx + bx];
+            const uint32_t at = TwiddleUV(nx, ny, bx, by) * 2;
+            b.word.u32ModulationData = words[at];
+            b.word.u32ColorData = words[at + 1];
+            const uint32_t color = b.word.u32ColorData;
+            b.color = pack(getColorA(color, uiII), getColorB(color, uiII));
+            b.hard = uiII && (color & (1 << 15));
+            Pixel128S ea, eb;
+            getColorABExpanded(color, ea, eb, BPP);
+            b.expanded = v8{ int16_t(ea.red), int16_t(ea.green), int16_t(ea.blue), int16_t(ea.alpha), int16_t(eb.red), int16_t(eb.green), int16_t(eb.blue), int16_t(eb.alpha) };
+            uint32_t bits = b.word.u32ModulationData;
+            b.mode = color & 1;
+            uint8_t *dst = &raw[static_cast<size_t>(by) * 4 * pitch + bx * W];
+            if constexpr (BPP == 4) {
+                for (int y = 0; y < 4; y++, dst += pitch)
+                    for (int x = 0; x < 4; x++, bits >>= 2)
+                        dst[x] = bits & 3;
+            } else if (!b.mode) {
+                for (int y = 0; y < 4; y++, dst += pitch)
+                    for (int x = 0; x < 8; x++, bits >>= 1)
+                        dst[x] = (bits & 1) ? 8 : 0;
+            } else {
+                any_mode = true;
+                if (bits & 1) {
+                    b.mode = (bits & (1u << 20)) ? 3 : 2;
+                    bits = (bits & (1u << 21)) ? (bits | (1u << 20)) : (bits & ~(1u << 20));
+                }
+                bits = (bits & 2) ? (bits | 1) : (bits & ~1u);
+                for (int y = 0; y < 4; y++, dst += pitch)
+                    for (int x = 0; x < 8; x++) {
+                        dst[x] = 0;
+                        if (((x ^ y) & 1) == 0) {
+                            dst[x] = rep[bits & 3];
+                            bits >>= 2;
+                        }
+                    }
+            }
+        }
+    }
+
+    // modulasi akhir 2bpp: piksel yang tidak disimpan adalah rata-rata tetangganya
+    const uint8_t *final_mod = raw.data();
+    if (BPP == 2 && any_mode) {
+        mod = raw;
+        for (int by = 0; by < ny; by++)
+            for (int bx = 0; bx < nx; bx++) {
+                const int mode = blocks[by * nx + bx].mode;
+                if (!mode)
+                    continue;
+                for (int y = 0; y < 4; y++) {
+                    const int py = by * 4 + y;
+                    const uint8_t *row = &raw[static_cast<size_t>(py) * pitch];
+                    const uint8_t *up = &raw[static_cast<size_t>(py ? py - 1 : rows - 1) * pitch];
+                    const uint8_t *down = &raw[static_cast<size_t>(py + 1 < rows ? py + 1 : 0) * pitch];
+                    for (int x = !(y & 1); x < 8; x += 2) {
+                        const int px = bx * 8 + x;
+                        const int l = row[px ? px - 1 : pitch - 1], r = row[px + 1 < pitch ? px + 1 : 0], u = up[px], d = down[px];
+                        mod[static_cast<size_t>(py) * pitch + px] = static_cast<uint8_t>(mode == 1 ? (u + d + l + r + 2) >> 2 : mode == 2 ? (l + r + 1) >> 1 : (u + d + 1) >> 1);
+                    }
+                }
+            }
+        final_mod = mod.data();
+    }
+
+    constexpr int16_t SR = LOG + 2, SL = LOG - 3, AR = LOG, AL = LOG - 4;
+    const v8 shift_low = { SR, SR, SR, AR, SR, SR, SR, AR }, shift_high = { SL, SL, SL, AL, SL, SL, SL, AL };
+    for (int ty = 0; ty < ny; ty++) {
+        const int by1 = ty + 1 < ny ? ty + 1 : 0;
+        for (int tx = 0; tx < nx; tx++) {
+            const int bx1 = tx + 1 < nx ? tx + 1 : 0;
+            const Block &P = blocks[ty * nx + tx], &Q = blocks[ty * nx + bx1], &R = blocks[by1 * nx + tx], &S = blocks[by1 * nx + bx1];
+            // ubin ini menempati setengah kanan bawah P sampai setengah kiri atas S
+            const int left = tx * W + W / 2, right = bx1 * W;
+            if (BPP == 4 && P.hard) {
+                // palet khusus PVRTC-II 4bpp: pakai jalur asli
+                Pixel32 tile[16];
+                pvrtcGetDecompressedPixels(P.word, Q.word, R.word, S.word, tile, 4, uiII);
+                const PVRTCWordIndices at = { { tx, ty }, { bx1, ty }, { tx, by1 }, { bx1, by1 } };
+                mapDecompressedData(out, width, tile, at, 4);
+                continue;
+            }
+            const v8 qp = Q.color - P.color, dstep = (S.color - R.color) - qp;
+            v8 start = P.color * int16_t(W * 4), step = qp * int16_t(4);
+            const v8 dstart = (R.color - P.color) * int16_t(W);
+            for (int y = 0; y < 4; y++) {
+                const int py = y < 2 ? ty * 4 + 2 + y : by1 * 4 + y - 2;
+                Pixel32 *o = out + static_cast<size_t>(py) * width;
+                const uint8_t *m = final_mod + static_cast<size_t>(py) * pitch;
+                v8 c[W];
+                v8 value = start;
+                for (int x = 0; x < W; x++) {
+                    c[x] = (value >> shift_low) + (value >> shift_high);
+                    value += step;
+                }
+                if (BPP == 2 && P.hard) {
+                    // empat piksel tengah memakai warna blok apa adanya (urutan Q/R mengikuti versi asli)
+                    c[2] = c[3] = y < 2 ? P.expanded : Q.expanded;
+                    c[4] = c[5] = y < 2 ? R.expanded : S.expanded;
+                }
+                for (int x = 0; x < W; x += 2) {
+                    const int px = x < W / 2 ? left + x : right + x - W / 2;
+                    if constexpr (BPP == 2) {
+                        store2(o + px, c[x] * weight[m[px]], c[x + 1] * weight[m[px + 1]]);
+                    } else {
+                        const Block &own = y < 2 ? (x < 2 ? P : Q) : (x < 2 ? R : S);
+                        static constexpr uint8_t punch[4] = { 0, 4, 4, 8 };
+                        const uint8_t *table = own.mode ? punch : rep;
+                        store2(o + px, c[x] * weight[table[m[px]]], c[x + 1] * weight[table[m[px + 1]]]);
+                        if (own.mode) {
+                            if (m[px] == 2)
+                                o[px].alpha = 0;
+                            if (m[px + 1] == 2)
+                                o[px + 1].alpha = 0;
+                        }
+                    }
+                }
+                start += dstart;
+                step += dstep;
+            }
+        }
+    }
+}
+} // namespace fast
+
+[[maybe_unused]] static int pvrtcDecompress(const uint8_t *pCompressedData, Pixel32 *pDecompressedData, uint32_t ui32Width, uint32_t ui32Height, uint8_t ui8Bpp, uint32_t uiII) {
     uint32_t ui32WordWidth = 4;
     uint32_t ui32WordHeight = 4;
     if (ui8Bpp == 2) {
@@ -805,7 +979,11 @@ uint32_t PVRTDecompressPVRTC(const void *pCompressedData, uint32_t Do2bitMode, u
     }
 
     // Decompress the surface.
-    int retval = pvrtcDecompress(reinterpret_cast<const uint8_t *>(pCompressedData), pDecompressedData, XTrueDim, YTrueDim, (Do2bitMode == 1 ? 2 : 4), DoPvrtType);
+    if (Do2bitMode == 1)
+        fast::decompress<2>(reinterpret_cast<const uint8_t *>(pCompressedData), pDecompressedData, XTrueDim, YTrueDim, DoPvrtType);
+    else
+        fast::decompress<4>(reinterpret_cast<const uint8_t *>(pCompressedData), pDecompressedData, XTrueDim, YTrueDim, DoPvrtType);
+    const uint32_t retval = XTrueDim * YTrueDim / (Do2bitMode == 1 ? 4 : 2);
 
     // If the dimensions were too small, then copy the new buffer back into the output buffer.
     if ((XTrueDim != XDim) || (YTrueDim != YDim)) {
